@@ -62,9 +62,27 @@ pub fn find_marks(rgba: &[u8], w: usize, h: usize, mm_per_px: f64) -> Vec<Mark> 
     let grid = Grid::build(rgba, w, h, w as f32, h as f32, false);
     let ink: Vec<f32> = (0..w * h).map(|i| grid.at(i % w, i / w)).collect();
 
-    // ponytail: fixed threshold 0.15 / window max(w,h)/2 - retune on real frames if the camera is too flat.
-    let wide = box_mean(&ink, w, h, w.max(h) / 4, w.max(h) / 4);
-    let mask: Vec<bool> = ink.iter().zip(&wide).map(|(i, m)| i - m > 0.15).collect();
+    // ponytail: fixed threshold 0.15 / window max(w,h)/4 - retune on real frames if the camera is too flat.
+    // Close up the square fills half the window and drags a plain mean up to its own level, so the
+    // background is the mean of the paper only: re-averaged without the ink found so far.
+    let r = w.max(h) / 4;
+    // Printed grain / sensor noise: compare a lightly smoothed ink, or the mask frays into crumbs.
+    let soft = box_mean(&ink, w, h, 1, 1);
+    let mut bg = box_mean(&ink, w, h, r, r);
+    let mut mask: Vec<bool> = soft.iter().zip(&bg).map(|(i, m)| i - m > 0.15).collect();
+    for _ in 0..3 {
+        let paper: Vec<f32> = (0..w * h)
+            .map(|i| if mask[i] { 0.0 } else { ink[i] })
+            .collect();
+        let share: Vec<f32> = mask.iter().map(|&m| if m { 0.0 } else { 1.0 }).collect();
+        let (sum, n) = (box_mean(&paper, w, h, r, r), box_mean(&share, w, h, r, r));
+        for i in 0..w * h {
+            if n[i] > 0.1 {
+                bg[i] = sum[i] / n[i];
+            }
+        }
+        mask = soft.iter().zip(&bg).map(|(i, m)| i - m > 0.15).collect();
+    }
     let mut out: Vec<Mark> = blobs(&mask, w, h, mm_per_px)
         .into_iter()
         .filter(|m| m.kind == SQUARE)
@@ -347,6 +365,36 @@ mod tests {
         let c = 48380.0 / 1780.0;
         let err = (corners[0].x - (100.0 + c)).hypot(corners[0].y - (80.0 + c));
         assert!(err < 3.0, "{:?} off by {err}", corners[0]);
+    }
+
+    #[test]
+    fn finds_a_grainy_square_filling_the_view() {
+        // SK-720T close-up: the 6 mm square is a third of the 240 px frame, dim grey paper, the
+        // print and sensor grain as strong as half the contrast.
+        let sq = rotated_square(70.0, 125.0, 80.0, 0.0);
+        let mut v = vec![];
+        let mut seed = 11u32;
+        for y in 0..240 {
+            for x in 0..240 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let grain = (seed >> 24) as f64 / 255.0 * 80.0 - 40.0;
+                let base = if sq(x as f64 + 0.5, y as f64 + 0.5) {
+                    105.0
+                } else {
+                    175.0
+                };
+                let g = (base + grain).clamp(0.0, 255.0) as u8;
+                v.extend_from_slice(&[g, g, g, 255]);
+            }
+        }
+        let m = find_marks(&v, 240, 240, 0.0);
+        let sq: Vec<_> = m.iter().filter(|m| m.kind == SQUARE).collect();
+        assert_eq!(sq.len(), 1, "{m:?}");
+        assert!(
+            (sq[0].x - 70.0).abs() < 1.0 && (sq[0].y - 125.0).abs() < 1.0,
+            "{:?}",
+            sq[0]
+        );
     }
 
     #[test]
