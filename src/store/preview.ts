@@ -9,6 +9,9 @@ interface PreviewStore {
   /** Driven mode: a live plot session owns the playhead — no scrubber/play controls, `dist` is
    *  written from the machine's acknowledged progress instead of the animation loop. */
   driven: boolean
+  /** Driven mode only: draw the path on the canvas. Off by default - redrawing a big path every
+   *  progress tick costs the main thread that streams to the machine; the HUD bar shows progress. */
+  showLive: boolean
   toolpath: Toolpath | null
   /** Playhead distance along the path, mm. */
   dist: number
@@ -23,11 +26,13 @@ interface PreviewStore {
   setDist: (d: number) => void
   setPlaying: (p: boolean) => void
   setSpeed: (s: number) => void
+  setShowLive: (v: boolean) => void
 }
 
 export const usePreview = create<PreviewStore>((set) => ({
   active: false,
   driven: false,
+  showLive: false,
   toolpath: null,
   dist: 0,
   playing: false,
@@ -39,4 +44,5 @@ export const usePreview = create<PreviewStore>((set) => ({
   setDist: (d) => set({ dist: d }),
   setPlaying: (p) => set({ playing: p }),
   setSpeed: (s) => set({ speed: s }),
+  setShowLive: (v) => set({ showLive: v }),
 }))

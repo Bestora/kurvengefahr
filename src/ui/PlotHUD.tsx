@@ -2,10 +2,11 @@
 // plot HUD — a bottom-of-canvas transport bar (same slot and styling as the preview transport)
 // with progress + ETA + current pen + pause/stop, plus the operator-prompt modal (fiducial
 // alignment / pen swaps have no LCD to pause on; the app is the operator interface).
-import { Pause, Play, Printer, Square } from 'lucide-react'
+import { Eye, EyeOff, Pause, Play, Printer, Square } from 'lucide-react'
 import { confirmDialog } from '../store/dialogs'
 import { useDoc } from '../store/document'
 import { usePlotSession } from '../store/plotSession'
+import { usePreview } from '../store/preview'
 import { useSerial } from '../store/serial'
 import { validateProfile } from '../core/profileValidation'
 import { laserLive } from '../core/types'
@@ -81,6 +82,7 @@ export function PlotHUD() {
   const sendOnly = useDoc((s) => s.profile.kind === 'hpgl')
   const laser = useDoc((s) => laserLive(s.profile))
   const s = usePlotSession.getState()
+  const showLive = usePreview((p) => p.showLive)
 
   if (phase === 'idle') return null
 
@@ -115,6 +117,14 @@ export function PlotHUD() {
               ? `sent ${Math.round(frac * 100)}%`
               : '…'}
       </span>
+      <IconButton
+        aria-label={showLive ? 'Hide toolpath' : 'Show toolpath'}
+        title={showLive ? 'Hide the toolpath on the canvas' : 'Show the toolpath on the canvas (redraws as the plot runs)'}
+        aria-pressed={showLive}
+        onClick={() => usePreview.getState().setShowLive(!showLive)}
+      >
+        {showLive ? <Eye size={14} /> : <EyeOff size={14} />}
+      </IconButton>
       {phase === 'paused' ? (
         <IconButton aria-label="Resume plot" title="Resume plot" onClick={s.resume}>
           <Play size={14} />

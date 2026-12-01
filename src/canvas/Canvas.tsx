@@ -75,6 +75,7 @@ export function Canvas() {
   const selectedIds = useDoc((s) => s.selectedIds)
   const transformPathId = useDoc((s) => s.transformPathId)
   const previewActive = usePreview((s) => s.active)
+  const previewShown = usePreview((s) => s.active && (!s.driven || s.showLive))
   const tool = useTools((s) => s.tool)
   const drawing = tool !== 'select' && !previewActive
   // A Logo code-editing session is modal-ish: every other element mutes (dimmed, non-interactive,
@@ -693,7 +694,7 @@ export function Canvas() {
               return <ContainerNode key={el.id} element={el} membersOf={membersOf} pxPerMm={scale} interactive={interactive} />
             return <ElementNode key={el.id} element={el} pxPerMm={scale} interactive={interactive} />
           })}
-          {previewActive && <PreviewLayer pxPerMm={scale} />}
+          {previewShown && <PreviewLayer pxPerMm={scale} />}
           {drawing && <DrawingPreview pxPerMm={scale} />}
           {!previewActive && !drawing && <GhostLayer />}
           {!previewActive && !drawing && <TurtleMarker pxPerMm={scale} />}

@@ -62,6 +62,10 @@ By machine kind (all from the toolbar):
   the same commands live over Web Serial. The cutter reports nothing back, so progress shows what
   has been sent, not where the pen is.
 
+During a live plot the bar under the canvas shows progress. The toolpath itself stays off the
+canvas: redrawing a large job at every step can slow the browser enough to upset the machine.
+The eye button in the bar shows it.
+
 Machine-specific behavior - homing, pen actuation, pausing semantics - is covered in
 [machines](machines.md).
 
