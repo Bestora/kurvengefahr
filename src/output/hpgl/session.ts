@@ -3,6 +3,11 @@
 //   • Flow control is the device's: XON/XOFF bytes gate every write here (RTS/CTS, when chosen,
 //     is the OS's job and needs nothing from us). With no flow control at all, the OS buffers
 //     the whole job and the device must keep up.
+//   • Under XON/XOFF, writes are paced to the baud rate: whatever sits in the OS / adapter buffer
+//     when the XOFF arrives still goes out, and past the device's headroom it drops bytes - a lost
+//     `PU;` cuts a travel move, a mangled number sends the head anywhere. Keeping only
+//     SOFT_FLOW_AHEAD bytes ahead of the wire bounds that, however late the main thread reads the
+//     XOFF (e.g. busy redrawing the preview).
 //   • Progress is what has been *sent*; the pen trails it by the device's buffer.
 //   • Pause stops sending at the next stroke start; the device finishes its buffer first.
 //   • Operator prompts (fiducial / pen swap) likewise appear once the commands before them are
@@ -23,7 +28,21 @@ export interface HpglLink {
   onDisconnect(cb: () => void): void
 }
 
+/** Bytes the port may hold beyond what the wire has sent, under XON/XOFF. */
+export const SOFT_FLOW_AHEAD = 64
+
+export interface Clock {
+  now(): number
+  sleep(ms: number): Promise<void>
+}
+const realClock: Clock = {
+  now: () => performance.now(),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+}
+
 export class HpglRun implements PlotDriver {
+  /** When (clock ms) the wire will have sent everything written so far. */
+  private wireFreeAt = 0
   private pauseFlag = false
   private cancelFlag = false
   private xoff = false
@@ -35,6 +54,7 @@ export class HpglRun implements PlotDriver {
     private link: HpglLink,
     private profile: HpglProfile,
     private hooks: SessionHooks,
+    private clock: Clock = realClock,
   ) {
     link.onFlow((xon) => {
       this.xoff = !xon
@@ -101,8 +121,27 @@ export class HpglRun implements PlotDriver {
   }
 
   private async send(data: string): Promise<void> {
-    await this.until(() => !this.xoff)
+    for (;;) {
+      await this.until(() => !this.xoff)
+      const wait = this.paceMs(data.length)
+      if (wait <= 0) break
+      await this.clock.sleep(wait) // then re-check: an XOFF may have come in meanwhile
+    }
     await this.link.write(data)
+  }
+
+  /** How long to wait before `n` more bytes keep within SOFT_FLOW_AHEAD of the wire; books the
+   *  bytes when it is 0. Only under XON/XOFF - RTS/CTS and no flow control leave pacing to the OS. */
+  private paceMs(n: number): number {
+    if (this.profile.flowControl !== 'software') return 0
+    const perMs = this.profile.baudRate / 10 / 1000 // 8N1: 10 bits a byte
+    const now = this.clock.now()
+    const ahead = Math.max(0, this.wireFreeAt - now) * perMs
+    // A command longer than the window goes out alone once the wire is idle.
+    // Waits under a byte's time are rounding (a clock step that small may not even advance).
+    if (ahead > 0 && ahead + n - SOFT_FLOW_AHEAD >= 0.5) return (ahead + n - SOFT_FLOW_AHEAD) / perMs
+    this.wireFreeAt = Math.max(now, this.wireFreeAt) + n / perMs
+    return 0
   }
 
   /** Resolve once `ready()` holds; every flag change wakes the check. Throws on disconnect. */

@@ -128,6 +128,11 @@ software, or stream it live over Web Serial.
   `.plt` download. Baud rate (default 9600) and flow control (default XON/XOFF) must match the
   cutter's settings, or its buffer overflows mid-job. The cutter sends no greeting, so the app
   can't check what it is talking to - pick the right port.
+- **XON/XOFF vs. RTS/CTS.** The browser has no XON/XOFF of its own, so under XON/XOFF the app
+  sends at the baud rate and keeps only a few bytes ahead of the cable. A cutter that cuts
+  straight lines across the sheet or crashes mid-job lost bytes to an overflowing buffer. If your
+  cable carries RTS/CTS, choose hardware flow control: the operating system then stops the data
+  the moment the cutter asks.
 
 ### Camera registration
 

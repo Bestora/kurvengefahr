@@ -30,6 +30,9 @@ import { cutMap, useRegistration } from './registration'
 import { useTools } from './tools'
 import { toast } from './toast'
 
+/** HP-GL progress display interval. */
+const PROGRESS_MS = 50
+
 export type PlotPhase =
   | 'idle'
   | 'planning'
@@ -234,11 +237,20 @@ async function startWith(source?: Geometry): Promise<void> {
     } else if (out.kind === 'hpgl' && profile.kind === 'hpgl' && hpgl) {
       const { tape } = out
       set({ total: tape.totalDist, currentPen: tape.pen[0] ?? 0, phase: 'plotting' })
+      // Progress arrives per segment (hundreds a second); the preview redraws the whole path up to
+      // the playhead, so show it at most every PROGRESS_MS - a busy main thread reads the XOFF late.
+      let last = -1
+      let timer: ReturnType<typeof setTimeout> | null = null
+      stopPlayhead = () => timer && clearTimeout(timer)
       run = new HpglRun(tape, hpgl, profile, {
         ...sessionHooks,
         onProgress: (i) => {
-          usePreview.getState().setDist(tape.dist[i])
-          set({ done: tape.dist[i], currentPen: tape.pen[i] })
+          last = i
+          timer ??= setTimeout(() => {
+            timer = null
+            usePreview.getState().setDist(tape.dist[last])
+            set({ done: tape.dist[last], currentPen: tape.pen[last] })
+          }, PROGRESS_MS)
         },
       })
     } else {

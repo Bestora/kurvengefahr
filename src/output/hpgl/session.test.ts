@@ -3,7 +3,7 @@ import type { Geometry } from '../../core/types'
 import { HPGL_CUTTER } from '../../store/profiles'
 import { planGrblTape } from '../../core/pipeline/grblTape'
 import type { SessionHooks } from '../session'
-import { HpglRun, type HpglLink } from './session'
+import { HpglRun, SOFT_FLOW_AHEAD, type Clock, type HpglLink } from './session'
 import { HPGL_HOLD_MS } from '../../core/pipeline/emitHpgl'
 
 const profile = { ...structuredClone(HPGL_CUTTER), origin: 'top-left' as const }
@@ -92,5 +92,28 @@ describe('HpglRun', () => {
     expect(held).toEqual(['PU80,40;', 'PU80,40;']) // stroke 1's end, repeated
     answer(true)
     expect(await done).toBe('done')
+  })
+
+  it('under XON/XOFF keeps at most SOFT_FLOW_AHEAD bytes ahead of the wire, at wire speed', async () => {
+    // A zigzag hatch: hundreds of short commands, far more bytes than the window.
+    const zig = Array.from({ length: 400 }, (_, k) => [k * 0.2, k % 2 ? 10 : 0] as [number, number])
+    const tape = planGrblTape([stroke(zig)], profile, null, Infinity)
+    let t = 0
+    const clock: Clock = { now: () => t, sleep: async (ms) => void (t += ms) }
+    let bytes = 0
+    let worst = 0
+    const link: HpglLink = {
+      write: async (d) => {
+        bytes += d.length
+        worst = Math.max(worst, bytes - (t * profile.baudRate) / 10_000)
+      },
+      onFlow: () => {},
+      onDisconnect: () => {},
+    }
+    expect(await new HpglRun(tape, link, profile, hooks(), clock).run()).toBe('done')
+    expect(bytes).toBeGreaterThan(20 * SOFT_FLOW_AHEAD)
+    expect(worst).toBeLessThanOrEqual(SOFT_FLOW_AHEAD + 0.5)
+    // ...and never slower than the wire: done within one window of the bytes' wire time.
+    expect(t).toBeLessThanOrEqual(((bytes - SOFT_FLOW_AHEAD) * 10_000) / profile.baudRate + 1e-6)
   })
 })
