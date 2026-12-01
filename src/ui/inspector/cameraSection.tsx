@@ -1,6 +1,8 @@
 // HP-GL machine tab: camera registration. Camera URL + live frame, jog, calibrate / measure / test
 // cut, knife offset, soft limit and the mark layout. All actions live in `store/registration`;
 // they need the port, and refuse while a plot runs or another action is busy.
+import type { ReactNode } from 'react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CircleSlash2 } from 'lucide-react'
 import { useState } from 'react'
 import {
   PROXIES_AT_HOME_MARKS,
@@ -25,7 +27,7 @@ import { Banner, Button, Disclosure, Field, IconButton, SectionTitle, controlCla
 import { Num } from './controls'
 import { HeadMap, KnifeOffsetDiagram, MarkLayoutPicker } from './markDiagrams'
 
-const STEPS = [1, 5, 20, 50]
+const STEPS = [1, 5, 20, 50, 100, 250]
 const NEEDS_PORT = 'Connect the cutter first'
 const NEEDS_URL = 'Enter the camera URL first'
 
@@ -35,6 +37,7 @@ export function CameraRegistrationSection() {
   const connected = useSerial((s) => s.connected)
   const idle = usePlotSession((s) => s.phase === 'idle')
   const [step, setStep] = useState(5)
+  const [target, setTarget] = useState({ x: 0, y: 0 })
   const [frameSize, setFrameSize] = useState<{ w: number; h: number } | null>(null)
 
   const busy = reg.phase === 'busy'
@@ -70,7 +73,7 @@ export function CameraRegistrationSection() {
   const fh = frameSize?.h ?? rig.cam?.h ?? 3
 
   // Y runs along the carriage: +Y moves the head left. X is the feed axis.
-  const jogBtn = (glyph: string, axis: 'X' | 'Y', sign: 1 | -1) => {
+  const jogBtn = (glyph: ReactNode, axis: 'X' | 'Y', sign: 1 | -1) => {
     const dir = axis === 'Y' ? (sign > 0 ? 'head left' : 'head right') : 'feed'
     const label = `Jog ${sign > 0 ? '+' : '-'}${axis}`
     return (
@@ -125,14 +128,25 @@ export function CameraRegistrationSection() {
         Refresh
       </Button>
 
-      <div className="mt-2 flex items-center gap-1">
-        {jogBtn('←', 'Y', 1)}
-        {jogBtn('→', 'Y', -1)}
-        {jogBtn('↑', 'X', 1)}
-        {jogBtn('↓', 'X', -1)}
+      <div className="mt-2 flex items-center gap-3">
+        {/* Laid out as seen from the front: +Y moves the head left, +X feeds the mat in (up). */}
+        <div className="grid grid-cols-3 gap-0.5">
+          <span />
+          {jogBtn(<ArrowUp size={16} />, 'X', 1)}
+          <span />
+          {jogBtn(<ArrowLeft size={16} />, 'Y', 1)}
+          <IconButton aria-label="Back to origin" title={portTitle('Back to origin')} disabled={!act} onClick={() => void reg.home()}>
+            <CircleSlash2 size={16} />
+          </IconButton>
+          {jogBtn(<ArrowRight size={16} />, 'Y', -1)}
+          <span />
+          {jogBtn(<ArrowDown size={16} />, 'X', -1)}
+          <span />
+        </div>
         <select
           className={controlClass}
           aria-label="Jog step"
+          title="Jog step"
           value={step}
           onChange={(e) => setStep(Number(e.target.value))}
         >
@@ -142,10 +156,31 @@ export function CameraRegistrationSection() {
             </option>
           ))}
         </select>
-        <Button disabled={!act} title={portTitle('Send the head back to the origin')} onClick={() => void reg.home()}>
-          Back to origin
+      </div>
+      <Num label="Go to X (mm)" value={target.x} step={1} onChange={(x) => setTarget((t) => ({ ...t, x }))} />
+      <Num label="Go to Y (mm)" value={target.y} step={1} onChange={(y) => setTarget((t) => ({ ...t, y }))} />
+      <div className="mt-1 flex gap-1">
+        <Button className="flex-1" disabled={!act} title={portTitle('Move the head to X / Y (machine mm)')} onClick={() => void reg.goTo(target)}>
+          Go to X / Y
+        </Button>
+        <Button disabled={!reg.head} title="Fill in the head's position" onClick={() => reg.head && setTarget(reg.head)}>
+          Here
         </Button>
       </div>
+      {rig.lastMarks && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {(['square', 'cornerX', 'cornerY'] as const).map((k) => (
+            <Button
+              key={k}
+              disabled={!act}
+              title={portTitle(`Move the camera over the last sheet's ${markNames(rig.lastMarks!)[k]}`)}
+              onClick={() => void reg.goTo(rig.lastMarks![k])}
+            >
+              {cap(markNames(rig.lastMarks!)[k])}
+            </Button>
+          ))}
+        </div>
+      )}
       <p className="mt-1 text-xs text-muted">
         Check the carriage direction once before the first search: +Y should move the head left.
       </p>

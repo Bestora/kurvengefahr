@@ -172,6 +172,12 @@ mark was skipped) and ends with the result or the reason it stopped. A map of th
 from the front with the origin bottom right, follows the head live: the red dot is the head, the
 ring the camera's view, faint marks the last sheet, solid marks the ones measured so far.
 
+The arrow pad jogs the head by the chosen step (1 to 250 mm) as seen from the front; the Ø in its
+middle sends it back to the origin. *Go to X / Y* moves it to a machine position (*Here* fills in
+the current one), and once a sheet is measured, one button per mark moves the camera over that
+mark of the last sheet. Moves past the soft limit, below the carriage origin, or more than 300 mm
+along the feed are refused.
+
 **Per sheet**
 
 1. Import the template SVG with *Keep original position*, so the artwork sits where the marks

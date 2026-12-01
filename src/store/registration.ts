@@ -9,7 +9,7 @@ import { create } from 'zustand'
 import { withOffset } from '../core/registration'
 import { affineStrain, findMarks, frameDiff, type Affine, type Pt } from '../core/wasm/registration'
 import { captureFrame } from '../output/camera/capture'
-import { calibrateCamera, findSquare, plausibleCam, registerSheet, RegistrationError, settle, type RigIO, type Seen } from '../output/camera/register'
+import { calibrateCamera, FEED_LIMIT_MM, findSquare, plausibleCam, registerSheet, RegistrationError, settle, type RigIO, type Seen } from '../output/camera/register'
 import { HeadHold } from '../output/hpgl/headHold'
 import type { WebSerialTransport } from '../output/serial/transport'
 import { useCameraRig, type CameraRig } from './cameraRig'
@@ -39,6 +39,8 @@ interface RegistrationStore {
   /** Camera px -> mm calibration at the current head position. */
   calibrate(): Promise<void>
   jog(dx: number, dy: number): Promise<void>
+  /** Move the head to absolute machine mm. */
+  goTo(p: Pt): Promise<void>
   /** Fetch one frame, nothing else. */
   snapshot(): Promise<void>
   home(): Promise<void>
@@ -167,6 +169,23 @@ export const useRegistration = create<RegistrationStore>((set, get) => {
   }
 
   const note = (m: string) => set({ log: [...get().log, m] })
+  const moveHead = (target: (from: Pt) => Pt) =>
+    act(async (io) => {
+      const from = io.at() ?? ORIGIN
+      const to = target(from)
+      // Below the carriage origin the head hits the frame. Only moves further out are refused - a
+      // head already out there can come back. The feed may run behind its origin.
+      if (to.y < 0 && to.y < from.y) {
+        throw new RegistrationError(`Y ${to.y.toFixed(1)} is below the origin - the head would hit the frame.`)
+      }
+      if (to.x > FEED_LIMIT_MM && to.x > from.x) {
+        throw new RegistrationError(`X ${to.x.toFixed(1)} is past the feed limit (${FEED_LIMIT_MM} mm) - the mat would leave the rollers.`)
+      }
+      await io.moveTo(to)
+      await settle(io, Math.hypot(to.x - from.x, to.y - from.y)) // the frame once the head is still
+      return null
+    })
+
   // The head stays on the square - a measure right after starts from that mark.
   const calibrateHere = async (io: RigIO) => {
     const at = await findSquare(io, io.at() ?? ORIGIN, useCameraRig.getState().softLimitMm, note)
@@ -208,19 +227,9 @@ export const useRegistration = create<RegistrationStore>((set, get) => {
 
     calibrate: () => act(calibrateHere),
 
-    jog: (dx, dy) =>
-      act(async (io) => {
-        const from = io.at() ?? ORIGIN
-        const to = { x: from.x + dx, y: from.y + dy }
-        // Below the carriage origin the head hits the frame. Only moves further out are refused - a
-        // head already out there can come back. The feed may run behind its origin.
-        if (dy < 0 && to.y < 0) {
-          throw new RegistrationError(`Y ${to.y.toFixed(1)} is below the origin - the head would hit the frame.`)
-        }
-        await io.moveTo(to)
-        await settle(io, Math.hypot(dx, dy)) // the frame once the head is still
-        return null
-      }),
+    jog: (dx, dy) => moveHead((from) => ({ x: from.x + dx, y: from.y + dy })),
+
+    goTo: (p) => moveHead(() => p),
 
     snapshot: () =>
       act(async (io) => {
