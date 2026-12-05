@@ -25,6 +25,7 @@ mod contourmap;
 mod contours;
 mod flow;
 mod outline_fill;
+mod regions;
 mod scanlines;
 mod spiral;
 mod tone;
@@ -50,20 +51,32 @@ pub fn vectorize(rgba: &[u8], width: u32, height: u32, params: &str) -> Vec<Stro
     if p.target_w_mm <= 0.0 || p.target_h_mm <= 0.0 {
         return vec![];
     }
+    if p.regions.iter().any(|r| r.enabled) {
+        return regions::vectorize_with_regions(rgba, w, h, &p);
+    }
+    if p.method == "none" {
+        return vec![];
+    }
     let grid = Grid::build(rgba, w, h, p.target_w_mm, p.target_h_mm, p.invert);
+    run_method(&grid, &p)
+}
+
+/// Dispatch a single tracing method over an already-built (and possibly masked) [`Grid`].
+pub(super) fn run_method(grid: &Grid, p: &Params) -> Vec<Stroke> {
     match p.method.as_str() {
-        "outlinefill" => outline_fill::outline_fill(&grid, &p),
-        "centerline" => centerline::centerline(&grid, &p),
-        "contourmap" => contourmap::contourmap(&grid, &p),
-        "hatch" => tone::hatch(&grid, &p),
-        "pressurehatch" => tone::pressure_hatch(&grid, &p),
-        "scanlines" => scanlines::scanlines(&grid, &p),
-        "tsp" => tsp::tsp(&grid, &p),
-        "voronoi" => cells::voronoi(&grid, &p),
-        "flowfield" => flow::flow(&grid, &p),
-        "spiral" => spiral::spiral(&grid, &p),
+        "none" => vec![],
+        "outlinefill" => outline_fill::outline_fill(grid, p),
+        "centerline" => centerline::centerline(grid, p),
+        "contourmap" => contourmap::contourmap(grid, p),
+        "hatch" => tone::hatch(grid, p),
+        "pressurehatch" => tone::pressure_hatch(grid, p),
+        "scanlines" => scanlines::scanlines(grid, p),
+        "tsp" => tsp::tsp(grid, p),
+        "voronoi" => cells::voronoi(grid, p),
+        "flowfield" => flow::flow(grid, p),
+        "spiral" => spiral::spiral(grid, p),
         // "contours" and any unknown method fall through to faithful outline tracing.
-        _ => contours::contours(&grid, &p),
+        _ => contours::contours(grid, p),
     }
 }
 
@@ -121,6 +134,9 @@ pub struct Params {
     pub fill_overlap: f32,
     /// Active pen stroke width in mm (supplied by the caller from the machine profile).
     pub pen_width_mm: f32,
+
+    // per-area overrides and exclusions
+    pub regions: Vec<regions::RegionSpec>,
 }
 
 impl Default for Params {
@@ -145,6 +161,7 @@ impl Default for Params {
             fill_pattern: "concentric".into(),
             fill_overlap: 0.15,
             pen_width_mm: 0.4,
+            regions: Vec::new(),
         }
     }
 }
@@ -165,25 +182,29 @@ pub struct Grid {
 }
 
 impl Grid {
-    pub fn build(rgba: &[u8], w: usize, h: usize, tw: f32, th: f32, invert: bool) -> Grid {
-        let ink: Vec<f32> = (0..w * h)
+    /// Compute raw non-inverted darkness `0..1` per pixel (composited over white).
+    pub fn raw_darkness(rgba: &[u8], w: usize, h: usize) -> Vec<f32> {
+        (0..w * h)
             .map(|i| {
                 let p = i * 4;
                 let r = rgba[p] as f32;
                 let g = rgba[p + 1] as f32;
                 let b = rgba[p + 2] as f32;
                 let a = rgba[p + 3] as f32 / 255.0;
-                // Composite over white so transparent pixels read as paper, then luma → inkness
-                // (dark = high). `invert` swaps which tone we ink.
+                // Composite over white so transparent pixels read as paper, then luma → darkness.
                 let luma = (0.299 * r + 0.587 * g + 0.114 * b) * a + 255.0 * (1.0 - a);
-                let dark = 1.0 - luma / 255.0;
-                if invert {
-                    1.0 - dark
-                } else {
-                    dark
-                }
+                1.0 - luma / 255.0
             })
-            .collect();
+            .collect()
+    }
+
+    pub fn build(rgba: &[u8], w: usize, h: usize, tw: f32, th: f32, invert: bool) -> Grid {
+        let mut ink = Self::raw_darkness(rgba, w, h);
+        if invert {
+            for v in &mut ink {
+                *v = 1.0 - *v;
+            }
+        }
         Grid {
             w,
             h,
@@ -192,6 +213,64 @@ impl Grid {
             th,
             sx: tw / w as f32,
             sy: th / h as f32,
+        }
+    }
+
+    /// Build a grid from pre-decoded darkness, applying `invert` INSIDE the even-odd polygon
+    /// `rings` (mm) and zeroing inkness to `0.0` (paper) everywhere outside `rings`.
+    pub fn from_darkness_masked(
+        raw_dark: &[f32],
+        w: usize,
+        h: usize,
+        tw: f32,
+        th: f32,
+        invert: bool,
+        rings: &[Vec<crate::poly::P>],
+    ) -> Grid {
+        let sx = tw / w as f32;
+        let sy = th / h as f32;
+        let mut ink = vec![0.0f32; w * h];
+        let mut xs: Vec<f32> = Vec::new();
+        for py in 0..h {
+            let y = (py as f32 + 0.5) * sy;
+            xs.clear();
+            for ring in rings {
+                let n = ring.len();
+                if n < 3 {
+                    continue;
+                }
+                let mut j = n - 1;
+                for i in 0..n {
+                    let (xi, yi) = ring[i];
+                    let (xj, yj) = ring[j];
+                    if (yi > y) != (yj > y) {
+                        xs.push(xi + (y - yi) / (yj - yi) * (xj - xi));
+                    }
+                    j = i;
+                }
+            }
+            xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let row = py * w;
+            let mut k = 0;
+            while k + 1 < xs.len() {
+                let px0 = ((xs[k] / sx - 0.5).ceil() as isize).clamp(0, w as isize - 1);
+                let px1 = ((xs[k + 1] / sx - 0.5).floor() as isize).clamp(0, w as isize - 1);
+                for px in px0..=px1 {
+                    let idx = row + px as usize;
+                    let d = raw_dark[idx];
+                    ink[idx] = if invert { 1.0 - d } else { d };
+                }
+                k += 2;
+            }
+        }
+        Grid {
+            w,
+            h,
+            ink,
+            tw,
+            th,
+            sx,
+            sy,
         }
     }
 
@@ -362,5 +441,10 @@ mod tests {
             mean_r(normal) < mean_r(inv),
             "invert should push the path outward"
         );
+    }
+
+    #[test]
+    fn none_method_produces_no_strokes() {
+        assert!(run("none").is_empty());
     }
 }

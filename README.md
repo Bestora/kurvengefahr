@@ -40,7 +40,8 @@ popular models.
 - **Raster tracing** - restyle a photo (or a PDF page) as strokes: outlines, pen-width-aware
   outline and fill (concentric, concentric spiral, or angled lines with configurable overlap),
   centerlines, topographic levels, hatching, scanlines, a single TSP tour, flow fields, or
-  spirals, with live preview.
+  spirals, with live preview. Draw rectangle, ellipse, or lasso regions on any image to apply a
+  different method to a selected area or exclude an area completely.
 - **3D models** - import an STL, orbit it in an interactive preview, and it renders as a
   plottable wireframe of the model's feature edges: silhouettes, creases at a tunable angle, and
   boundaries, with hidden lines removed or kept and a perspective or orthographic camera.

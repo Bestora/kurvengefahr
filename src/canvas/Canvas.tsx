@@ -26,7 +26,15 @@ import { PreviewLayer } from './PreviewLayer'
 import { DrawingPreview } from './DrawingPreview'
 import { NodeEditLayer, NODE_ANCHOR, NODE_MIDPOINT } from './NodeEditLayer'
 import { GhostLayer } from './GhostLayer'
+import { RasterRegionsLayer } from './RasterRegionsLayer'
 import { TurtleMarker } from './TurtleMarker'
+import {
+  useRasterRegions,
+  regionDrawPointerDown,
+  regionDrawPointerMove,
+  regionDrawPointerUp,
+  regionKey,
+} from '../store/rasterRegions'
 import { RegistrationMarksLayer } from './RegistrationMarksLayer'
 import { FiducialLayer } from './FiducialLayer'
 import { SnapGrid } from './SnapLayer'
@@ -78,6 +86,8 @@ export function Canvas() {
   const previewShown = usePreview((s) => s.active && (!s.driven || s.showLive))
   const tool = useTools((s) => s.tool)
   const drawing = tool !== 'select' && !previewActive
+  const regionDrawing = useRasterRegions((s) => !!s.drawing) && !previewActive
+  const selectedRegionId = useRasterRegions((s) => s.selectedRegionId)
   // A Logo code-editing session is modal-ish: every other element mutes (dimmed, non-interactive,
   // like preview mode) and the edited element keeps no Transformer — the program owns its shape.
   const editingId = useUI((s) => s.codeDockFor)
@@ -210,7 +220,7 @@ export function Canvas() {
     selectedIds.length === 1 && elements.find((e) => e.id === selectedIds[0])?.type === 'path'
   const nodeEditing = solePath && transformPathId !== selectedIds[0]
   const showTransformer =
-    selectedIds.length > 0 && !previewActive && !drawing && !nodeEditing && !editingId
+    selectedIds.length > 0 && !previewActive && !drawing && !regionDrawing && !selectedRegionId && !nodeEditing && !editingId
 
   useEffect(() => {
     const tr = trRef.current
@@ -230,7 +240,7 @@ export function Canvas() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
-      if (drawKey(e)) e.preventDefault()
+      if (regionKey(e) || drawKey(e)) e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -239,6 +249,7 @@ export function Canvas() {
   // Switching tools mid-draft abandons the draft.
   useEffect(() => {
     cancelDraft()
+    if (tool !== 'select') useRasterRegions.getState().cancelDraw()
   }, [tool])
 
   // Finalize an in-progress drag even if the pointer is released outside the stage (e.g. freehand),
@@ -255,6 +266,7 @@ export function Canvas() {
       cancelLongPress()
       longPress.current.touchDown = false
       drawPointerUp()
+      regionDrawPointerUp()
     }
     // Long-press slop lives at window level: once Konva starts dragging a node it stops routing
     // pointermove through the stage, so a stage-level check would never see the finger move.
@@ -437,6 +449,7 @@ export function Canvas() {
       marqueeStart.current = null
       setMarquee(null)
       cancelDraft()
+      useRasterRegions.getState().cancelDraw()
       beginPinch()
       return
     }
@@ -445,6 +458,11 @@ export function Canvas() {
     if (spaceHeld || e.evt.button === 1) {
       pan.current = { active: true, lastX: e.evt.clientX, lastY: e.evt.clientY }
       e.evt.preventDefault()
+      return
+    }
+    if (regionDrawing && e.evt.button === 0) {
+      const p = pointerMM(e.target.getStage())
+      if (p) regionDrawPointerDown(p)
       return
     }
     if (drawing && e.evt.button === 0) {
@@ -491,6 +509,10 @@ export function Canvas() {
     const p = pointerMM(stage)
     if (!p) return
     setCursor(p.x, p.y, p.x >= 0 && p.x <= bed.width && p.y >= 0 && p.y <= bed.height)
+    if (regionDrawing) {
+      regionDrawPointerMove(p, e.evt.shiftKey)
+      return
+    }
     if (drawing) {
       drawPointerMove(p, { scale, shift: e.evt.shiftKey, alt: e.evt.altKey })
       return
@@ -531,6 +553,10 @@ export function Canvas() {
       return
     }
     pan.current.active = false
+    if (regionDrawing) {
+      regionDrawPointerUp()
+      return
+    }
     if (drawing) {
       drawPointerUp()
       return
@@ -626,7 +652,7 @@ export function Canvas() {
       // Base cursor (Konva overrides this on its own resize/rotate anchors). Space → pan grab;
       // over a draggable element → move; otherwise crosshair for placement.
       // touch-action: none so the browser yields all touch gestures to us (draw + pinch zoom/pan).
-      style={{ cursor: spaceHeld ? 'grab' : hoverElement ? 'move' : 'crosshair', touchAction: 'none' }}
+      style={{ cursor: spaceHeld ? 'grab' : regionDrawing ? 'crosshair' : hoverElement ? 'move' : 'crosshair', touchAction: 'none' }}
     >
       {size.w > 0 && size.h > 0 && (
       <Stage
@@ -674,7 +700,7 @@ export function Canvas() {
           ))}
           {elements.map((el) => {
             if (el.hidden) return null // hidden = no marks (a hidden clip mask still clips, inside its container)
-            const interactive = !previewActive && !spaceHeld && !drawing && (!editingId || el.id === editingId)
+            const interactive = !previewActive && !spaceHeld && !drawing && !regionDrawing && (!editingId || el.id === editingId)
             // Container members aren't drawn at the top level — only via their container's composed
             // geometry. A *selected* member renders raw at its effective page transform, so you can
             // see and edit it in context (the container chain is composed in).
@@ -699,6 +725,7 @@ export function Canvas() {
           {!previewActive && !drawing && <GhostLayer />}
           {!previewActive && !drawing && <TurtleMarker pxPerMm={scale} />}
           {!previewActive && !drawing && <NodeEditLayer pxPerMm={scale} />}
+          {!previewActive && !drawing && <RasterRegionsLayer pxPerMm={scale} />}
           {!previewActive && !drawing && <HoverHighlight pxPerMm={scale} />}
           {!previewActive && !drawing && <KeyHighlight pxPerMm={scale} />}
           <RegistrationMarksLayer pxPerMm={scale} />

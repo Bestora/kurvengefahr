@@ -2,10 +2,19 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { vectorize_image } from '../../../crate/pkg/kg_core.js'
 import { initWasmForTests } from '../../core/wasm/nodeTestInit'
 import { partLabel, usesPenWidth } from '../registry'
+import { useDoc } from '../../store/document'
+import { IDENTITY_TRANSFORM } from '../../core/types'
+import {
+  useRasterRegions,
+  regionDrawPointerDown,
+  regionDrawPointerMove,
+  regionDrawPointerUp,
+} from '../../store/rasterRegions'
 import {
   OUTLINE_FILL_PATTERNS,
   defaultRasterParams,
   sanitizeRasterParams,
+  type RasterParams,
 } from './index'
 
 beforeAll(async () => {
@@ -74,6 +83,155 @@ describe('outlinefill raster method', () => {
       expect(thickCount).toBeGreaterThan(0)
       // Finer pen needs noticeably more ink geometry to fill the same area.
       expect(thinPts).toBeGreaterThan(thickPts)
+    }
+  })
+})
+
+describe('raster regions (method override and exclude)', () => {
+  it('sanitizes regions and tracks pen-width dependency across regions', () => {
+    const clean = sanitizeRasterParams({
+      method: 'hatch',
+      regions: [
+        {
+          id: 'r1',
+          mode: 'method',
+          enabled: true,
+          shape: { kind: 'rect', x: 0.1, y: 0.2, w: 0.5, h: 0.5 },
+          method: 'outlinefill',
+          fillPattern: 'spiral',
+          fillOverlap: 0.2,
+        },
+        {
+          id: 'r2',
+          mode: 'exclude',
+          enabled: true,
+          shape: { kind: 'ellipse', cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.2 },
+        },
+        // Malformed shape (zero width) is dropped cleanly.
+        {
+          id: 'bad',
+          mode: 'exclude',
+          shape: { kind: 'rect', x: 0.2, y: 0.2, w: 0, h: 0.2 },
+        },
+      ],
+    })
+    expect(clean.regions).toHaveLength(2)
+    expect(clean.regions![0].method).toBe('outlinefill')
+    expect(clean.regions![0].fillPattern).toBe('spiral')
+    expect(clean.regions![1].mode).toBe('exclude')
+    expect(usesPenWidth('raster', clean)).toBe(true)
+
+    // Disabling the outlinefill region drops pen-width dependency.
+    const disabled = {
+      ...clean,
+      regions: clean.regions!.map((r) => (r.id === 'r1' ? { ...r, enabled: false } : r)),
+    }
+    expect(usesPenWidth('raster', disabled)).toBe(false)
+  })
+
+  it('excludes an area and overrides a selected area with another method through WASM', () => {
+    const rgba = solidSquareRgba(40, 0) // solid 40×40 black
+    const params = {
+      ...defaultRasterParams('img', 40, 40, 40, 40),
+      method: 'scanlines' as const,
+      spacing: 2,
+      amplitude: 0,
+      regions: [
+        {
+          ...defaultRasterParams('img', 40, 40, 40, 40),
+          id: 'r-method',
+          mode: 'method' as const,
+          enabled: true,
+          shape: { kind: 'rect' as const, x: 0, y: 0, w: 0.5, h: 1 },
+          method: 'hatch' as const,
+          spacing: 2,
+          angle: 90,
+          levels: 1,
+        },
+        {
+          ...defaultRasterParams('img', 40, 40, 40, 40),
+          id: 'r-exclude',
+          mode: 'exclude' as const,
+          enabled: true,
+          shape: { kind: 'rect' as const, x: 0.6, y: 0.2, w: 0.3, h: 0.6 },
+        },
+      ],
+    }
+    const res = vectorize_image(rgba, 40, 40, JSON.stringify(params))
+    const xy = res.xy
+    const offsets = res.offsets
+    res.free()
+    expect(offsets.length).toBeGreaterThan(2)
+    // No stroke point may fall strictly inside the excluded rect [24, 36] × [8, 32].
+    for (let i = 0; i < xy.length; i += 2) {
+      const x = xy[i]
+      const y = xy[i + 1]
+      expect(x > 24.2 && x < 35.8 && y > 8.2 && y < 31.8).toBe(false)
+    }
+  })
+
+  it('produces zero strokes for method "none" and switches base to "none" on first apply region', () => {
+    const rgba = solidSquareRgba(40, 0)
+    const emptyRes = vectorize_image(
+      rgba,
+      40,
+      40,
+      JSON.stringify({ ...defaultRasterParams('img', 40, 40, 40, 40), method: 'none' }),
+    )
+    expect(emptyRes.xy.length).toBe(0)
+    emptyRes.free()
+
+    const prevElements = useDoc.getState().elements
+    try {
+      const elId = 'raster-test-1'
+      useDoc.setState({
+        elements: [
+          {
+            id: elId,
+            type: 'raster',
+            transform: { ...IDENTITY_TRANSFORM },
+            pen: 0,
+            params: { ...defaultRasterParams('img', 40, 40, 40, 40), method: 'outlinefill' },
+          },
+        ],
+        selectedIds: [elId],
+      })
+
+      // Drawing an exclude region first must NOT change the base method.
+      useRasterRegions.getState().setShapeKind('rect')
+      useRasterRegions.getState().startDraw(elId, 'exclude')
+      regionDrawPointerDown({ x: 2, y: 2 })
+      regionDrawPointerMove({ x: 10, y: 10 })
+      regionDrawPointerUp()
+      let p = useDoc.getState().elements[0].params as RasterParams
+      expect(p.method).toBe('outlinefill')
+      expect(p.regions).toHaveLength(1)
+
+      // Drawing the FIRST 'method' (apply) region switches base method to 'none' and gives the
+      // new region the previous base method ('outlinefill').
+      useRasterRegions.getState().startDraw(elId, 'method')
+      regionDrawPointerDown({ x: 15, y: 15 })
+      regionDrawPointerMove({ x: 35, y: 35 })
+      regionDrawPointerUp()
+      p = useDoc.getState().elements[0].params as RasterParams
+      expect(p.method).toBe('none')
+      expect(p.regions).toHaveLength(2)
+      expect(p.regions![1].mode).toBe('method')
+      expect(p.regions![1].method).toBe('outlinefill')
+
+      // If the user switches base back to 'hatch' and adds a SECOND 'method' region, base stays 'hatch'.
+      useDoc.getState().setParams(elId, { ...p, method: 'hatch' })
+      useRasterRegions.getState().startDraw(elId, 'method')
+      regionDrawPointerDown({ x: 2, y: 20 })
+      regionDrawPointerMove({ x: 12, y: 35 })
+      regionDrawPointerUp()
+      p = useDoc.getState().elements[0].params as RasterParams
+      expect(p.method).toBe('hatch')
+      expect(p.regions).toHaveLength(3)
+      expect(p.regions![2].method).toBe('hatch')
+    } finally {
+      useDoc.setState({ elements: prevElements })
+      useRasterRegions.getState().clear()
     }
   })
 })

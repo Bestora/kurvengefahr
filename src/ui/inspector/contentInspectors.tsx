@@ -1,6 +1,22 @@
 // Per-type inspectors for the content elements: handwriting / text / generative / raster / logo.
-import { Code, Dices, Hammer } from 'lucide-react'
+import {
+  Ban,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  Code,
+  Dices,
+  Eye,
+  EyeOff,
+  Hammer,
+  Lasso,
+  Paintbrush,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react'
 import { useDoc } from '../../store/document'
+import { useRasterRegions } from '../../store/rasterRegions'
 import { useUI } from '../../store/ui'
 import { useLogoTools } from '../../store/logoTools'
 import { promptDialog } from '../../store/dialogs'
@@ -14,8 +30,12 @@ import {
   OUTLINE_FILL_PATTERNS,
   SEEDED_METHODS,
   type OutlineFillPattern,
+  type RasterMethodParams,
   type RasterParams,
   type RasterMethod,
+  type RasterRegion,
+  type RegionMode,
+  type RegionShapeKind,
 } from '../../elements/raster'
 import { penWidthMm } from '../../canvas/penWidth'
 import type { ModelParams, ModelProjection } from '../../elements/model'
@@ -295,6 +315,7 @@ export function TextInspector({ id, params }: { id: string; params: TextParams }
 
 /** Human label for each stylization method (drives the picker). */
 const METHOD_LABELS: Record<RasterMethod, string> = {
+  none: 'None',
   contours: 'Outline tracing',
   outlinefill: 'Outline & fill',
   centerline: 'Centreline (line art)',
@@ -308,48 +329,55 @@ const METHOD_LABELS: Record<RasterMethod, string> = {
   spiral: 'Spiral',
 }
 
-export function RasterInspector({ id, params }: { id: string; params: RasterParams }) {
-  const setParams = useDoc((s) => s.setParams)
-  // Every edit re-traces live (debounced, off-thread), so there's no manual Regenerate — just patch.
-  const up = (patch: Partial<RasterParams>) => setParams(id, { ...params, ...patch })
+const REGION_SHAPES: { kind: RegionShapeKind; label: string; Icon: typeof Square }[] = [
+  { kind: 'rect', label: 'Rect', Icon: Square },
+  { kind: 'ellipse', label: 'Ellipse', Icon: Circle },
+  { kind: 'polygon', label: 'Lasso', Icon: Lasso },
+]
+
+/** Shared method picker + per-method parameter controls — drives both the base image and each
+ *  `'method'` region override so they stay 100% in sync. */
+function RasterMethodControls({
+  params,
+  onChange,
+  activePenWidth,
+  pressureOn,
+  allowNone = false,
+}: {
+  params: RasterMethodParams
+  onChange: (patch: Partial<RasterMethodParams>) => void
+  activePenWidth: number
+  pressureOn: boolean
+  allowNone?: boolean
+}) {
   const m = params.method
   const seeded = SEEDED_METHODS.has(m)
-  const pressureOn = useDoc((s) => pressureEnabled(s.profile))
-  const activePenWidth = useDoc((s) => {
-    const el = s.elements.find((e) => e.id === id)
-    return penWidthMm(s.profile.pens.find((p) => p.id === el?.pen))
-  })
   const fillPatternDef =
     OUTLINE_FILL_PATTERNS.find((p) => p.id === params.fillPattern) ?? OUTLINE_FILL_PATTERNS[0]
   const fillStepMm = Number((activePenWidth * (1 - params.fillOverlap)).toFixed(2))
+  const methods = (Object.keys(METHOD_LABELS) as RasterMethod[]).filter((k) => allowNone || k !== 'none')
 
   return (
     <>
-      <SectionTitle>Image</SectionTitle>
-      <GenerationNote id={id} />
-      {!params.imageId && (
-        <Banner variant="warn">⚠ Image data missing — re-import this image.</Banner>
-      )}
       <Field label="Method" title="How the image is turned into pen strokes.">
         <select
           className={controlClass}
           value={m}
-          onChange={(e) => up({ method: e.target.value as RasterMethod })}
+          onChange={(e) => onChange({ method: e.target.value as RasterMethod })}
         >
-          {(Object.keys(METHOD_LABELS) as RasterMethod[]).map((k) => (
+          {methods.map((k) => (
             <option key={k} value={k}>{METHOD_LABELS[k]}</option>
           ))}
         </select>
       </Field>
 
-      {/* --- per-method controls --- */}
       {m === 'outlinefill' && (
         <>
           <Field label="Fill pattern" title="How the interior of each traced shape is filled (spaced from the pen's stroke width).">
             <select
               className={controlClass}
               value={fillPatternDef.id}
-              onChange={(e) => up({ fillPattern: e.target.value as OutlineFillPattern })}
+              onChange={(e) => onChange({ fillPattern: e.target.value as OutlineFillPattern })}
             >
               {OUTLINE_FILL_PATTERNS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -367,7 +395,7 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
             hardMax
             value={Math.round(params.fillOverlap * 100)}
             title="Percentage of the pen width overlapped between adjacent fill lines. 0% = edge-to-edge; higher = denser overdraw."
-            onChange={(v) => up({ fillOverlap: v / 100 })}
+            onChange={(v) => onChange({ fillOverlap: v / 100 })}
           />
           <p className="-mt-1 mb-2 text-2xs tabular-nums text-faint">
             Pen {Number(activePenWidth.toFixed(2))} mm · step {fillStepMm} mm
@@ -381,7 +409,7 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
               hardMax
               value={params.angle}
               title="Direction of the fill lines."
-              onChange={(v) => up({ angle: v })}
+              onChange={(v) => onChange({ angle: v })}
             />
           )}
         </>
@@ -390,47 +418,47 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
         <>
           <SliderNum label="Threshold" min={0} max={255} step={1} value={params.threshold} hardMax int
             title="Luma cutoff: pixels darker than this become ink. Lower = less ink, higher = more."
-            onChange={(v) => up({ threshold: v })} />
+            onChange={(v) => onChange({ threshold: v })} />
           <SliderNum label="Smoothing (mm)" min={0} max={5} step={0.1} value={params.simplifyTol}
             title={m === 'centerline'
               ? 'Simplify the traced centrelines (mm). Higher = smoother and fewer points.'
               : 'Elastic-band smoothing strength: how far (mm) the traced line may be pulled taut from the pixel edge. 0 = faithful/jagged; higher = smoother and simpler. Sharp corners are kept.'}
-            onChange={(v) => up({ simplifyTol: v })} />
+            onChange={(v) => onChange({ simplifyTol: v })} />
         </>
       )}
       {(m === 'contours' || m === 'outlinefill') && (
         <SliderNum label="Despeckle (px²)" min={0} max={100} step={1} value={params.minArea} int
           title="Drop traced contours smaller than this many pixels² (removes specks)."
-          onChange={(v) => up({ minArea: v })} />
+          onChange={(v) => onChange({ minArea: v })} />
       )}
 
       {m === 'contourmap' && (
         <SliderNum label="Levels" min={1} max={12} step={1} value={params.levels} hardMax int
           title="Number of evenly-spaced tone thresholds drawn as iso-lines (like a contour map)."
-          onChange={(v) => up({ levels: v })} />
+          onChange={(v) => onChange({ levels: v })} />
       )}
 
       {m === 'hatch' && (
         <>
           <SliderNum label="Spacing (mm)" min={0.2} max={8} step={0.1} value={params.spacing}
-            title="Distance between hatch lines. Smaller = denser, darker tone." onChange={(v) => up({ spacing: v })} />
+            title="Distance between hatch lines. Smaller = denser, darker tone." onChange={(v) => onChange({ spacing: v })} />
           <SliderNum label="Angle (°)" min={0} max={180} step={5} value={params.angle} hardMax
-            title="Base hatch angle; successive tone bands cross it for an engraving look." onChange={(v) => up({ angle: v })} />
+            title="Base hatch angle; successive tone bands cross it for an engraving look." onChange={(v) => onChange({ angle: v })} />
           <SliderNum label="Tone bands" min={1} max={16} step={1} value={params.levels} hardMax int
             title="How many darkness bands accrue cross-hatch passes, each at its own evenly-spread angle. More = finer tonal range."
-            onChange={(v) => up({ levels: v })} />
+            onChange={(v) => onChange({ levels: v })} />
         </>
       )}
 
       {m === 'pressurehatch' && (
         <>
           <SliderNum label="Spacing (mm)" min={0.2} max={8} step={0.1} value={params.spacing}
-            title="Distance between hatch lines. Tone comes from pen pressure, not line density, so this just sets the rake's coarseness." onChange={(v) => up({ spacing: v })} />
+            title="Distance between hatch lines. Tone comes from pen pressure, not line density, so this just sets the rake's coarseness." onChange={(v) => onChange({ spacing: v })} />
           <SliderNum label="Angle (°)" min={0} max={180} step={5} value={params.angle} hardMax
-            title="Direction of the hatch lines." onChange={(v) => up({ angle: v })} />
+            title="Direction of the hatch lines." onChange={(v) => onChange({ angle: v })} />
           <SliderNum label="Contrast" min={0} max={4} step={0.1} value={params.pressureContrast ?? 1} hardMax
             title="Stretch or compress the darkness-to-pressure range around mid grey. Above 1 boosts contrast (for flat source images); below 1 flattens it. 1 is a straight map."
-            onChange={(v) => up({ pressureContrast: v })} />
+            onChange={(v) => onChange({ pressureContrast: v })} />
           {!pressureOn && (
             <Banner variant="warn">
               This machine profile has no pen pressure, so every line plots at full strength.
@@ -442,44 +470,44 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
       {m === 'scanlines' && (
         <>
           <SliderNum label="Spacing (mm)" min={0.4} max={8} step={0.1} value={params.spacing}
-            title="Distance between scanlines." onChange={(v) => up({ spacing: v })} />
+            title="Distance between scanlines." onChange={(v) => onChange({ spacing: v })} />
           <SliderNum label="Amplitude (mm)" min={0} max={10} step={0.1} value={params.amplitude}
-            title="How tall the squiggle gets in the darkest areas. Unbounded — type past the slider to let lines cross." onChange={(v) => up({ amplitude: v })} />
+            title="How tall the squiggle gets in the darkest areas. Unbounded — type past the slider to let lines cross." onChange={(v) => onChange({ amplitude: v })} />
           <SliderNum label="Frequency" min={0.1} max={20} step={0.5} value={params.frequency}
-            title="How tight the squiggle is (waves per unit length)." onChange={(v) => up({ frequency: v })} />
+            title="How tight the squiggle is (waves per unit length)." onChange={(v) => onChange({ frequency: v })} />
         </>
       )}
 
       {m === 'spiral' && (
         <>
           <SliderNum label="Pitch (mm)" min={0.3} max={8} step={0.1} value={params.spacing}
-            title="Radial gap between successive spiral turns." onChange={(v) => up({ spacing: v })} />
+            title="Radial gap between successive spiral turns." onChange={(v) => onChange({ spacing: v })} />
           <SliderNum label="Amplitude (mm)" min={0} max={10} step={0.1} value={params.amplitude}
-            title="How far the line swells in/out in the darkest areas. Unbounded — type past the slider to let turns cross." onChange={(v) => up({ amplitude: v })} />
+            title="How far the line swells in/out in the darkest areas. Unbounded — type past the slider to let turns cross." onChange={(v) => onChange({ amplitude: v })} />
           <SliderNum label="Frequency" min={0.1} max={20} step={0.5} value={params.frequency}
-            title="How fast the line oscillates along the spiral." onChange={(v) => up({ frequency: v })} />
+            title="How fast the line oscillates along the spiral." onChange={(v) => onChange({ frequency: v })} />
         </>
       )}
 
       {m === 'tsp' && (
         <SliderNum label="Density" min={0} max={1} step={0.01} value={params.detail} hardMax
           title="How many points the single line threads through (weighted toward dark areas). Higher = more detail but slower."
-          onChange={(v) => up({ detail: v })} />
+          onChange={(v) => onChange({ detail: v })} />
       )}
       {m === 'voronoi' && (
         <SliderNum label="Density" min={0} max={1} step={0.01} value={params.detail} hardMax
           title="How many Voronoi cells (points weighted toward dark areas). Higher = finer mosaic."
-          onChange={(v) => up({ detail: v })} />
+          onChange={(v) => onChange({ detail: v })} />
       )}
 
       {m === 'flowfield' && (
         <>
           <SliderNum label="Density" min={0} max={1} step={0.01} value={params.detail} hardMax
-            title="How many streamlines are seeded (weighted toward dark areas)." onChange={(v) => up({ detail: v })} />
+            title="How many streamlines are seeded (weighted toward dark areas)." onChange={(v) => onChange({ detail: v })} />
           <SliderNum label="Angle (°)" min={0} max={180} step={5} value={params.angle} hardMax
-            title="Direction the flow falls back to in flat (edgeless) regions." onChange={(v) => up({ angle: v })} />
+            title="Direction the flow falls back to in flat (edgeless) regions." onChange={(v) => onChange({ angle: v })} />
           <SliderNum label="Length" min={4} max={400} step={1} value={params.flowSteps} hardMax int
-            title="Maximum streamline length (integration steps)." onChange={(v) => up({ flowSteps: v })} />
+            title="Maximum streamline length (integration steps)." onChange={(v) => onChange({ flowSteps: v })} />
         </>
       )}
 
@@ -493,13 +521,13 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
               value={params.seed}
               onChange={(e) => {
                 const v = parseInt(e.target.value, 10)
-                if (Number.isFinite(v)) up({ seed: Math.max(0, v) })
+                if (Number.isFinite(v)) onChange({ seed: Math.max(0, v) })
               }}
             />
             <IconButton
               aria-label="Re-roll seed"
               title="Re-roll: new random arrangement"
-              onClick={() => up({ seed: Math.floor(Math.random() * 1e9) })}
+              onClick={() => onChange({ seed: Math.floor(Math.random() * 1e9) })}
             >
               <Dices size={16} />
             </IconButton>
@@ -507,14 +535,291 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
         </Field>
       )}
 
-      <Field label="Invert" title="Swap ink and paper (render the light areas instead of the dark).">
-        <input
-          type="checkbox"
-          className="h-4 w-4 justify-self-start"
-          checked={params.invert}
-          onChange={(e) => up({ invert: e.target.checked })}
-        />
-      </Field>
+      {m !== 'none' && (
+        <Field label="Invert" title="Swap ink and paper (render the light areas instead of the dark).">
+          <input
+            type="checkbox"
+            className="h-4 w-4 justify-self-start"
+            checked={params.invert}
+            onChange={(e) => onChange({ invert: e.target.checked })}
+          />
+        </Field>
+      )}
+    </>
+  )
+}
+
+/** Per-image area overrides (apply a different method) and exclusions. */
+function RasterRegionsSection({
+  id,
+  params,
+  onChange,
+  activePenWidth,
+  pressureOn,
+}: {
+  id: string
+  params: RasterParams
+  onChange: (patch: Partial<RasterParams>) => void
+  activePenWidth: number
+  pressureOn: boolean
+}) {
+  const selectedRegionId = useRasterRegions((s) => s.selectedRegionId)
+  const drawing = useRasterRegions((s) => s.drawing)
+  const shapeKind = useRasterRegions((s) => s.shapeKind)
+  const selectRegion = useRasterRegions((s) => s.selectRegion)
+  const setShapeKind = useRasterRegions((s) => s.setShapeKind)
+  const startDraw = useRasterRegions((s) => s.startDraw)
+  const cancelDraw = useRasterRegions((s) => s.cancelDraw)
+
+  const regions = params.regions ?? []
+  const isDrawingHere = drawing?.elementId === id
+  const selected = regions.find((r) => r.id === selectedRegionId) ?? null
+
+  const setRegions = (next: RasterRegion[]) =>
+    onChange({ regions: next.length ? next : undefined })
+  const updateRegion = (rid: string, patch: Partial<RasterRegion>) =>
+    setRegions(regions.map((r) => (r.id === rid ? { ...r, ...patch } : r)))
+  const removeRegion = (rid: string) => {
+    if (selectedRegionId === rid) selectRegion(null)
+    setRegions(regions.filter((r) => r.id !== rid))
+  }
+  const moveRegion = (index: number, delta: -1 | 1) => {
+    const target = index + delta
+    if (target < 0 || target >= regions.length) return
+    const next = regions.slice()
+    ;[next[index], next[target]] = [next[target], next[index]]
+    setRegions(next)
+  }
+
+  return (
+    <>
+      <SectionTitle title="Select areas on the image to apply a different tracing method or exclude them. Regions stack in order: later regions override earlier ones.">
+        Regions
+      </SectionTitle>
+      <div className="mb-1.5 flex gap-1.5">
+        <Button
+          variant={isDrawingHere && drawing?.mode === 'method' ? 'primary' : 'default'}
+          className="h-7 min-w-0 flex-1 px-2 text-xs"
+          title="Drag on the image to select an area that uses its own image method"
+          onClick={() =>
+            isDrawingHere && drawing?.mode === 'method' ? cancelDraw() : startDraw(id, 'method')
+          }
+        >
+          <Paintbrush size={13} /> Method area
+        </Button>
+        <Button
+          variant={isDrawingHere && drawing?.mode === 'exclude' ? 'primary' : 'default'}
+          className="h-7 min-w-0 flex-1 px-2 text-xs"
+          title="Drag on the image to exclude an area from tracing"
+          onClick={() =>
+            isDrawingHere && drawing?.mode === 'exclude' ? cancelDraw() : startDraw(id, 'exclude')
+          }
+        >
+          <Ban size={13} /> Exclude area
+        </Button>
+      </div>
+
+      <div
+        role="radiogroup"
+        aria-label="Region shape"
+        className="mb-2 grid grid-cols-3 gap-0.5 rounded-md border border-border bg-bg p-0.5"
+      >
+        {REGION_SHAPES.map(({ kind, label, Icon }) => (
+          <button
+            key={kind}
+            type="button"
+            role="radio"
+            aria-checked={shapeKind === kind}
+            title={`Draw region as ${label.toLowerCase()}`}
+            onClick={() => setShapeKind(kind)}
+            className={cx(
+              'flex items-center justify-center gap-1 rounded px-1.5 py-1 text-xs font-medium transition-colors outline-none',
+              'focus-visible:ring-2 focus-visible:ring-accent/45',
+              shapeKind === kind ? 'bg-surface text-text shadow-panel' : 'text-muted hover:text-text',
+            )}
+          >
+            <Icon size={12} aria-hidden />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {isDrawingHere && drawing && (
+        <Banner
+          action={
+            <IconButton
+              className="h-6 w-6"
+              aria-label="Cancel drawing region"
+              title="Cancel (Esc)"
+              onClick={cancelDraw}
+            >
+              <X size={13} />
+            </IconButton>
+          }
+        >
+          Drag on the image to draw {drawing.mode === 'exclude' ? 'an excluded' : 'a method'} area.
+        </Banner>
+      )}
+
+      {regions.length > 0 && (
+        <ul className="mb-2 flex flex-col gap-1">
+          {regions.map((r, idx) => {
+            const isSel = r.id === selectedRegionId
+            const ShapeIcon = REGION_SHAPES.find((s) => s.kind === r.shape.kind)?.Icon ?? Square
+            return (
+              <li
+                key={r.id}
+                onClick={() => selectRegion(isSel ? null : r.id)}
+                className={cx(
+                  'flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors',
+                  isSel ? 'border-accent-border bg-accent-subtle' : 'border-border bg-surface hover:bg-bg',
+                )}
+              >
+                <span
+                  className={cx(
+                    'h-2.5 w-2.5 shrink-0 rounded-full',
+                    !r.enabled
+                      ? 'bg-zinc-300'
+                      : r.mode === 'exclude'
+                        ? 'bg-accent-solid'
+                        : 'bg-blue-600',
+                  )}
+                  aria-hidden
+                />
+                <ShapeIcon size={12} className="shrink-0 text-faint" aria-hidden />
+                <span className={cx('min-w-0 flex-1 truncate font-medium', !r.enabled && 'text-faint line-through')}>
+                  {r.mode === 'exclude' ? 'Exclude' : METHOD_LABELS[r.method]}
+                </span>
+                {regions.length > 1 && (
+                  <>
+                    <IconButton
+                      className="h-6 w-6"
+                      aria-label="Move region down"
+                      title="Move earlier (lower priority)"
+                      disabled={idx === 0}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        moveRegion(idx, -1)
+                      }}
+                    >
+                      <ChevronUp size={13} />
+                    </IconButton>
+                    <IconButton
+                      className="h-6 w-6"
+                      aria-label="Move region up"
+                      title="Move later (higher priority)"
+                      disabled={idx === regions.length - 1}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        moveRegion(idx, 1)
+                      }}
+                    >
+                      <ChevronDown size={13} />
+                    </IconButton>
+                  </>
+                )}
+                <IconButton
+                  className="h-6 w-6"
+                  aria-label={r.enabled ? 'Disable region' : 'Enable region'}
+                  title={r.enabled ? 'Disable region' : 'Enable region'}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    updateRegion(r.id, { enabled: !r.enabled })
+                  }}
+                >
+                  {r.enabled ? <Eye size={13} /> : <EyeOff size={13} />}
+                </IconButton>
+                <IconButton
+                  className="h-6 w-6 hover:text-accent-text"
+                  aria-label="Delete region"
+                  title="Delete region"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    removeRegion(r.id)
+                  }}
+                >
+                  <Trash2 size={13} />
+                </IconButton>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {selected && (
+        <div className="mb-2 rounded-md border border-border bg-bg/60 p-2">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-2xs font-semibold uppercase tracking-wider text-muted">
+              Selected region
+            </span>
+            <button
+              type="button"
+              className="text-2xs text-muted hover:text-text"
+              onClick={() => selectRegion(null)}
+            >
+              Done
+            </button>
+          </div>
+          <Field label="Action" title="Apply a specific tracing method in this area, or exclude it entirely.">
+            <select
+              className={controlClass}
+              value={selected.mode}
+              onChange={(e) => updateRegion(selected.id, { mode: e.target.value as RegionMode })}
+            >
+              <option value="method">Apply method</option>
+              <option value="exclude">Exclude area</option>
+            </select>
+          </Field>
+          {selected.mode === 'method' && (
+            <RasterMethodControls
+              params={selected}
+              onChange={(patch) => updateRegion(selected.id, patch)}
+              activePenWidth={activePenWidth}
+              pressureOn={pressureOn}
+            />
+          )}
+          <p className="mt-1 text-2xs text-faint">
+            Drag the region on the canvas to move{selected.shape.kind !== 'polygon' ? ' or pull handles to resize' : ''}.
+          </p>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function RasterInspector({ id, params }: { id: string; params: RasterParams }) {
+  const setParams = useDoc((s) => s.setParams)
+  // Every edit re-traces live (debounced, off-thread), so there's no manual Regenerate — just patch.
+  const up = (patch: Partial<RasterParams>) => setParams(id, { ...params, ...patch })
+  const pressureOn = useDoc((s) => pressureEnabled(s.profile))
+  const activePenWidth = useDoc((s) => {
+    const el = s.elements.find((e) => e.id === id)
+    return penWidthMm(s.profile.pens.find((p) => p.id === el?.pen))
+  })
+
+  return (
+    <>
+      <SectionTitle>Image</SectionTitle>
+      <GenerationNote id={id} />
+      {!params.imageId && (
+        <Banner variant="warn">⚠ Image data missing — re-import this image.</Banner>
+      )}
+      <RasterMethodControls
+        params={params}
+        onChange={up}
+        activePenWidth={activePenWidth}
+        pressureOn={pressureOn}
+        allowNone
+      />
+
+      <RasterRegionsSection
+        id={id}
+        params={params}
+        onChange={up}
+        activePenWidth={activePenWidth}
+        pressureOn={pressureOn}
+      />
+
       <SliderNum label="Width (mm)" min={1} max={400} step={1} value={params.targetWidthMm} int
         onChange={(v) => up({ targetWidthMm: v })} />
       <SliderNum label="Height (mm)" min={1} max={400} step={1} value={params.targetHeightMm} int

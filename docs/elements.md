@@ -89,6 +89,13 @@ the real job. One image, eleven renderings, switchable live:
 All methods share invert (trace the light instead) and a faint source-image underlay you can
 toggle while composing. Tracing re-runs live as you adjust, off the main thread.
 
+You can also add **regions** directly on an image (drawn as a rectangle, ellipse, or freehand
+lasso) to either apply a different tracing method inside that area or exclude an area altogether.
+Adding the first method region switches the image's base method to **None** (which produces no
+strokes on its own) so only the selected area traces; you can always change the base method back.
+Regions stack in list order so later regions override earlier ones, can be moved or resized on the
+canvas, and scale automatically with the image.
+
 ## 3D models
 
 Import an STL and orbit it in an interactive preview; the element renders a plottable wireframe

@@ -13,6 +13,7 @@ import { registerElement } from '../registry'
 
 /** Stylization method. Each maps to a Rust routine in `crate/src/raster/`. */
 export type RasterMethod =
+  | 'none' // do nothing (useful when only selected regions should trace)
   | 'contours' // faithful outline tracing
   | 'outlinefill' // pen-width-respecting outline + selectable interior fill
   | 'centerline' // skeleton/centreline tracing for line art (one stroke per line)
@@ -46,34 +47,36 @@ export const OUTLINE_FILL_PATTERNS: readonly OutlineFillPatternDef[] = [
 /** Methods that use a random seed (so the inspector offers a re-roll). */
 export const SEEDED_METHODS: ReadonlySet<RasterMethod> = new Set(['tsp', 'voronoi', 'flowfield'])
 
-export interface RasterParams {
-  /** Key into the IndexedDB image store. The authoritative, geometry-affecting input. */
-  imageId: string
-  /** Stored (post-downsample) pixel dims — cached so the inspector/aspect math needs no blob. */
-  naturalWidth: number
-  naturalHeight: number
-  /** Physical render box in mm; the pixel grid is fit into it (px→mm) and it sizes the canvas
-   *  preview. Resize bakes into these (see applyScale). */
-  targetWidthMm: number
-  targetHeightMm: number
+/** Mode of a raster region: apply a different image method in that area, or exclude it entirely. */
+export type RegionMode = 'method' | 'exclude'
+/** Shape primitives for selecting a raster region (stored in normalized 0..1 image coords). */
+export type RegionShapeKind = 'rect' | 'ellipse' | 'polygon'
+
+export type RasterRegionShape =
+  | { kind: 'rect'; x: number; y: number; w: number; h: number }
+  | { kind: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
+  | { kind: 'polygon'; points: { x: number; y: number }[] }
+
+/** Method-specific tracing knobs shared by both the base image and every `'method'` region. */
+export interface RasterMethodParams {
   method: RasterMethod
   /** Flip ink/paper (trace the light areas instead). Shared by all methods. */
   invert: boolean
   /** Seed for the randomized methods (tsp/flowfield). */
   seed: number
 
-  // --- contours / contourmap ---
-  /** Luma threshold 0..255; ink = darker (contours). */
+  // --- contours / contourmap / outlinefill ---
+  /** Luma threshold 0..255; ink = darker (contours / outlinefill). */
   threshold: number
-  /** Elastic-band smoothing / RDP tolerance in mm (contours). */
+  /** Elastic-band smoothing / RDP tolerance in mm (contours / outlinefill). */
   simplifyTol: number
-  /** Despeckle: drop traced contours under this many px² (contours). */
+  /** Despeckle: drop traced contours under this many px² (contours / outlinefill). */
   minArea: number
 
   // --- hatch / scanlines / spiral / contourmap ---
   /** Line spacing / spiral pitch in mm. */
   spacing: number
-  /** Base hatch / flow angle in degrees. */
+  /** Base hatch / flow / outlinefill line angle in degrees. */
   angle: number
   /** Tone bands (hatch cross-hatch depth; contourmap iso-levels). */
   levels: number
@@ -95,6 +98,30 @@ export interface RasterParams {
   fillPattern: OutlineFillPattern
   /** Overlap between adjacent fill lines as a fraction of the pen width (0..0.95). */
   fillOverlap: number
+}
+
+/** An area override or exclusion on a raster image (normalized 0..1 image coordinates). Regions
+ *  stack in list order: later regions override earlier ones, and every enabled region carves out
+ *  of the base image. */
+export interface RasterRegion extends RasterMethodParams {
+  id: string
+  mode: RegionMode
+  enabled: boolean
+  shape: RasterRegionShape
+}
+
+export interface RasterParams extends RasterMethodParams {
+  /** Key into the IndexedDB image store. The authoritative, geometry-affecting input. */
+  imageId: string
+  /** Stored (post-downsample) pixel dims — cached so the inspector/aspect math needs no blob. */
+  naturalWidth: number
+  naturalHeight: number
+  /** Physical render box in mm; the pixel grid is fit into it (px→mm) and it sizes the canvas
+   *  preview. Resize bakes into these (see applyScale). */
+  targetWidthMm: number
+  targetHeightMm: number
+  /** Optional ordered area overrides (`mode: 'method'`) and exclusions (`mode: 'exclude'`). */
+  regions?: RasterRegion[]
 
   /** Display-only: draw the faint source image under the traced strokes. Not a geometry input
    *  (see registry `viewParams`), so toggling it never re-traces. */
@@ -116,7 +143,9 @@ registerElement('raster', {
   // Every method re-traces live (debounced) as params change — they're all fast enough off-thread,
   // so there's no manual "Regenerate" for raster (unlike handwriting's slow model run).
   autoRegenerate: () => true,
-  usesPenWidth: (p: RasterParams) => p.method === 'outlinefill',
+  usesPenWidth: (p: RasterParams) =>
+    p.method === 'outlinefill' ||
+    (p.regions?.some((r) => r.enabled && r.mode === 'method' && r.method === 'outlinefill') ?? false),
   // Tonal hatching tags each tone band (mirrors the band angle formula in crate/src/raster/tone.rs);
   // the contour map tags each iso level; outlinefill splits Outline (1) and Fill (2).
   partLabel: (p: RasterParams, part) => {
@@ -136,23 +165,34 @@ registerElement('raster', {
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const VALID_METHODS: ReadonlySet<string> = new Set([
-  'contours', 'outlinefill', 'centerline', 'contourmap', 'hatch', 'pressurehatch', 'scanlines',
+  'none', 'contours', 'outlinefill', 'centerline', 'contourmap', 'hatch', 'pressurehatch', 'scanlines',
   'tsp', 'voronoi', 'flowfield', 'spiral',
 ])
 const VALID_FILL_PATTERNS: ReadonlySet<string> = new Set(OUTLINE_FILL_PATTERNS.map((p) => p.id))
 
-/** Coerce arbitrary (persisted/imported, possibly older or malformed) params into a valid
- *  `RasterParams`. Keeps the element even if `imageId` is missing (it renders as a placeholder; the
- *  blob's existence is the storage layer's concern, not the sanitizer's). */
-export function sanitizeRasterParams(raw: unknown): RasterParams {
-  const d = defaultRasterParams('')
-  const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
+export function defaultRasterMethodParams(): RasterMethodParams {
   return {
-    imageId: typeof p.imageId === 'string' ? p.imageId : '',
-    naturalWidth: Math.max(0, num(p.naturalWidth, d.naturalWidth)),
-    naturalHeight: Math.max(0, num(p.naturalHeight, d.naturalHeight)),
-    targetWidthMm: Math.max(0, num(p.targetWidthMm, d.targetWidthMm)),
-    targetHeightMm: Math.max(0, num(p.targetHeightMm, d.targetHeightMm)),
+    method: 'contours',
+    invert: false,
+    seed: 1,
+    threshold: 128,
+    simplifyTol: 0.3,
+    minArea: 8,
+    spacing: 1.5,
+    angle: 45,
+    levels: 4,
+    amplitude: 1.2,
+    frequency: 5,
+    pressureContrast: 1,
+    detail: 0.5,
+    flowSteps: 80,
+    fillPattern: 'concentric',
+    fillOverlap: 0.15,
+  }
+}
+
+function sanitizeMethodParams(p: Record<string, any>, d: RasterMethodParams): RasterMethodParams {
+  return {
     method: VALID_METHODS.has(p.method) ? p.method : d.method,
     invert: typeof p.invert === 'boolean' ? p.invert : d.invert,
     seed: Math.max(0, Math.floor(num(p.seed, d.seed))),
@@ -169,6 +209,70 @@ export function sanitizeRasterParams(raw: unknown): RasterParams {
     flowSteps: clamp(Math.floor(num(p.flowSteps, d.flowSteps)), 4, 4000),
     fillPattern: VALID_FILL_PATTERNS.has(p.fillPattern) ? p.fillPattern : d.fillPattern,
     fillOverlap: clamp(num(p.fillOverlap, d.fillOverlap), 0, 0.95),
+  }
+}
+
+function sanitizeRegionShape(raw: unknown): RasterRegionShape | null {
+  if (!raw || typeof raw !== 'object') return null
+  const s = raw as Record<string, any>
+  if (s.kind === 'rect') {
+    const x = clamp(num(s.x, 0), 0, 1)
+    const y = clamp(num(s.y, 0), 0, 1)
+    const w = clamp(num(s.w, 0), 0, 1 - x)
+    const h = clamp(num(s.h, 0), 0, 1 - y)
+    return w > 1e-4 && h > 1e-4 ? { kind: 'rect', x, y, w, h } : null
+  }
+  if (s.kind === 'ellipse') {
+    const cx = clamp(num(s.cx, 0.5), 0, 1)
+    const cy = clamp(num(s.cy, 0.5), 0, 1)
+    const rx = clamp(num(s.rx, 0), 0, 1)
+    const ry = clamp(num(s.ry, 0), 0, 1)
+    return rx > 1e-4 && ry > 1e-4 ? { kind: 'ellipse', cx, cy, rx, ry } : null
+  }
+  if (s.kind === 'polygon' && Array.isArray(s.points)) {
+    const points = s.points
+      .filter((pt: unknown): pt is { x: number; y: number } => !!pt && typeof pt === 'object')
+      .map((pt) => ({ x: clamp(num((pt as any).x, 0), 0, 1), y: clamp(num((pt as any).y, 0), 0, 1) }))
+    return points.length >= 3 ? { kind: 'polygon', points } : null
+  }
+  return null
+}
+
+function sanitizeRegions(raw: unknown): RasterRegion[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const dm = defaultRasterMethodParams()
+  const out: RasterRegion[] = []
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue
+    const o = r as Record<string, any>
+    const shape = sanitizeRegionShape(o.shape)
+    if (!shape) continue
+    out.push({
+      id: typeof o.id === 'string' && o.id ? o.id : crypto.randomUUID(),
+      mode: o.mode === 'exclude' ? 'exclude' : 'method',
+      enabled: typeof o.enabled === 'boolean' ? o.enabled : true,
+      shape,
+      ...sanitizeMethodParams(o, dm),
+    })
+  }
+  return out.length ? out : undefined
+}
+
+/** Coerce arbitrary (persisted/imported, possibly older or malformed) params into a valid
+ *  `RasterParams`. Keeps the element even if `imageId` is missing (it renders as a placeholder; the
+ *  blob's existence is the storage layer's concern, not the sanitizer's). */
+export function sanitizeRasterParams(raw: unknown): RasterParams {
+  const d = defaultRasterParams('')
+  const p = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
+  const regions = sanitizeRegions(p.regions)
+  return {
+    imageId: typeof p.imageId === 'string' ? p.imageId : '',
+    naturalWidth: Math.max(0, num(p.naturalWidth, d.naturalWidth)),
+    naturalHeight: Math.max(0, num(p.naturalHeight, d.naturalHeight)),
+    targetWidthMm: Math.max(0, num(p.targetWidthMm, d.targetWidthMm)),
+    targetHeightMm: Math.max(0, num(p.targetHeightMm, d.targetHeightMm)),
+    ...sanitizeMethodParams(p, d),
+    ...(regions ? { regions } : {}),
     showUnderlay: typeof p.showUnderlay === 'boolean' ? p.showUnderlay : d.showUnderlay,
   }
 }
@@ -186,22 +290,7 @@ export function defaultRasterParams(
     naturalHeight,
     targetWidthMm,
     targetHeightMm,
-    method: 'contours',
-    invert: false,
-    seed: 1,
-    threshold: 128,
-    simplifyTol: 0.3,
-    minArea: 8,
-    spacing: 1.5,
-    angle: 45,
-    levels: 4,
-    amplitude: 1.2,
-    frequency: 5,
-    pressureContrast: 1,
-    detail: 0.5,
-    flowSteps: 80,
-    fillPattern: 'concentric',
-    fillOverlap: 0.15,
+    ...defaultRasterMethodParams(),
     showUnderlay: true,
   }
 }
