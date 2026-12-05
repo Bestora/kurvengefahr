@@ -8,7 +8,7 @@ import { usePreview } from '../store/preview'
 import { useDoc } from '../store/document'
 import { pressureEnabled } from '../core/types'
 import { sampleAt } from '../core/preview/toolpath'
-import { displayPenWidthMm } from './penWidth'
+import { displayPenWidthMm, penWidthMm } from './penWidth'
 
 interface Props {
   pxPerMm: number
@@ -22,6 +22,7 @@ export function PreviewLayer({ pxPerMm }: Props) {
   if (!toolpath) return null
 
   const colorFor = (pen?: number) => pens.find((p) => p.id === pen)?.color ?? '#1a1a1a'
+  const widthFor = (pen?: number) => penWidthMm(pens.find((p) => p.id === pen))
 
   const draw = (ctx: Konva.Context, shape: Konva.Shape) => {
     void shape
@@ -49,8 +50,9 @@ export function PreviewLayer({ pxPerMm }: Props) {
         continue
       }
 
-      // Draw move: stroke each segment up to `avail`, width from average pressure.
+      // Draw move: stroke each segment up to `avail`, width from pen width + average pressure.
       ctx.strokeStyle = colorFor(m.pen)
+      const nominal = widthFor(m.pen)
       let acc = 0
       for (let i = 1; i < m.pts.length; i++) {
         const a = m.pts[i - 1]
@@ -64,7 +66,7 @@ export function PreviewLayer({ pxPerMm }: Props) {
           by = a.y + (b.y - a.y) * frac
         }
         const pressure = (a.pressure + b.pressure) / 2
-        ctx.lineWidth = displayPenWidthMm(pressure, pressureOn)
+        ctx.lineWidth = displayPenWidthMm(pressure, pressureOn, nominal)
         ctx.beginPath()
         ctx.moveTo(a.x, a.y)
         ctx.lineTo(bx, by)

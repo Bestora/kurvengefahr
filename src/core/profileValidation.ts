@@ -7,6 +7,8 @@ import type { MachineProfile } from './types'
 export function validateProfile(p: MachineProfile): string[] {
   const errs: string[] = []
   if (!(p.bed.width > 0) || !(p.bed.height > 0)) errs.push('Bed size must be greater than zero.')
+  if (p.pens.some((pen) => pen.width !== undefined && !(pen.width > 0)))
+    errs.push('Pen stroke width must be greater than zero.')
 
   if (p.kind === 'prusa') {
     if (!(p.feeds.travel > 0)) errs.push('Travel feed must be greater than zero.')

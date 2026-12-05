@@ -9,15 +9,13 @@ import { buildPlottableGeometry, buildPlottableGeometryByElement } from '../core
 import { elementLabel, partLabel } from '../elements/registry'
 import { downloadBlob, safeFilename } from './download'
 import { pressureEnabled, type Geometry, type Stroke } from '../core/types'
-import { displayPenWidthMm } from '../canvas/penWidth'
-
-/** Nominal pen-tip width (mm) used for the rendered stroke width — matches the canvas. */
-const PEN_WIDTH_MM = 0.4
+import { displayPenWidthMm, PEN_WIDTH_MM, penWidthMm } from '../canvas/penWidth'
 
 export interface Plottable {
   geom: Geometry
   bed: { width: number; height: number }
   penColor: (p: number) => string
+  penWidth: (p: number) => number
   /** Profile maps pressure to line weight — render pressure as varying width, matching canvas/preview. */
   pressureOn: boolean
 }
@@ -26,7 +24,8 @@ export function plottable(): Plottable {
   const { elements, profile } = useDoc.getState()
   const geom = buildPlottableGeometry(elements, profile)
   const penColor = (pen: number) => profile.pens.find((p) => p.id === pen)?.color ?? '#1a1a1a'
-  return { geom, bed: profile.bed, penColor, pressureOn: pressureEnabled(profile) }
+  const penWidth = (pen: number) => penWidthMm(profile.pens.find((p) => p.id === pen))
+  return { geom, bed: profile.bed, penColor, penWidth, pressureOn: pressureEnabled(profile) }
 }
 
 export const docName = () => safeFilename(useDocuments.getState().activeName, 'kurvengefahr')
@@ -66,11 +65,13 @@ export function buildSvgMarkup(): string {
   const chunks = buildPlottableGeometryByElement(elements, profile)
   const penColor = (pen: number) => profile.pens.find((p) => p.id === pen)?.color ?? '#1a1a1a'
   const penName = (pen: number) => profile.pens.find((p) => p.id === pen)?.name ?? `Pen ${pen}`
+  const penWidth = (pen: number) => penWidthMm(profile.pens.find((p) => p.id === pen))
   const penOrder = profile.pens.map((p) => p.id)
   const pressureOn = pressureEnabled(profile)
   const { bed } = profile
 
   const strokeMarkup = (s: Stroke, indent: string): string => {
+    const nominal = penWidth(s.pen)
     if (pressureOn && pressureVaries(s)) {
       // Pressure rides on line weight (matching canvas/preview): one <line> per segment, its width
       // from the segment's mean pressure. Only varying strokes pay this cost; the rest stay one path.
@@ -78,17 +79,18 @@ export function buildSvgMarkup(): string {
       for (let i = 1; i < s.points.length; i++) {
         const a = s.points[i - 1]
         const b = s.points[i]
-        const w = displayPenWidthMm(((a.pressure ?? 1) + (b.pressure ?? 1)) / 2, true)
+        const w = displayPenWidthMm(((a.pressure ?? 1) + (b.pressure ?? 1)) / 2, true, nominal)
         out += `${indent}<line x1="${f3(a.x)}" y1="${f3(a.y)}" x2="${f3(b.x)}" y2="${f3(b.y)}" stroke-width="${f3(w)}"/>\n`
       }
       return out
     }
     // Uniform stroke: one path. Weight it by the stroke's single pressure when pressure is on.
-    const wAttr = pressureOn ? ` stroke-width="${f3(displayPenWidthMm(s.points[0].pressure ?? 1, true))}"` : ''
+    const wAttr = pressureOn ? ` stroke-width="${f3(displayPenWidthMm(s.points[0].pressure ?? 1, true, nominal))}"` : ''
     const d = s.points.map((p, i) => `${i ? 'L' : 'M'}${f3(p.x)} ${f3(p.y)}`).join(' ')
     return `${indent}<path d="${d}"${wAttr}/>\n`
   }
-  const penAttrs = (pen: number) => ` stroke="${penColor(pen)}" data-pen="${esc(penName(pen))}"`
+  const penAttrs = (pen: number) =>
+    ` stroke="${penColor(pen)}" stroke-width="${f3(penWidth(pen))}" data-pen="${esc(penName(pen))}"`
   // The strokes of one bucket (an element, or one of its parts): a single pen puts its attributes on
   // the enclosing <g>; several pens get one nested <g> each, in palette order.
   const bucketMarkup = (open: string, strokes: Geometry, indent: string): string => {
@@ -152,7 +154,7 @@ export function exportSvg(): void {
 /** The plottable geometry rendered as a transparent PNG Blob at `pxPerMm` pixels per millimetre
  *  (default ≈ a crisp, bounded image). Null only if canvas encoding fails. */
 export async function buildPngBlob(pxPerMm?: number): Promise<Blob | null> {
-  const { geom, bed, penColor, pressureOn } = plottable()
+  const { geom, bed, penColor, penWidth, pressureOn } = plottable()
   const scale = pxPerMm ?? Math.min(10, Math.max(2, 2400 / Math.max(bed.width, bed.height)))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(bed.width * scale))
@@ -165,12 +167,13 @@ export async function buildPngBlob(pxPerMm?: number): Promise<Blob | null> {
   for (const s of geom) {
     if (s.points.length < 2) continue
     ctx.strokeStyle = penColor(s.pen)
+    const nominal = penWidth(s.pen)
     // Stroke per segment so pressure reads as line weight (matching canvas/preview). When pressure is
-    // off, displayPenWidthMm returns the nominal width for every point → uniform, as before.
+    // off, displayPenWidthMm returns the pen's nominal width for every point → uniform, as before.
     for (let i = 1; i < s.points.length; i++) {
       const a = s.points[i - 1]
       const b = s.points[i]
-      ctx.lineWidth = displayPenWidthMm(((a.pressure ?? 1) + (b.pressure ?? 1)) / 2, pressureOn) * scale
+      ctx.lineWidth = displayPenWidthMm(((a.pressure ?? 1) + (b.pressure ?? 1)) / 2, pressureOn, nominal) * scale
       ctx.beginPath()
       ctx.moveTo(a.x * scale, a.y * scale)
       ctx.lineTo(b.x * scale, b.y * scale)

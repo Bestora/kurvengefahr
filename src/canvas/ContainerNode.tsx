@@ -13,6 +13,7 @@ import { useDoc } from '../store/document'
 import { useUI } from '../store/ui'
 import { useNodeInteraction } from './useNodeInteraction'
 import { InkStrokes } from './InkStrokes'
+import { penWidthMm } from './penWidth'
 import { isMobileViewport } from '../ui/mobile'
 
 interface Props {
@@ -65,8 +66,9 @@ function ContainerNodeImpl({ element, membersOf, pxPerMm, interactive = true, re
   const pressureOn = useDoc((s) => pressureEnabled(s.profile))
   const select = useDoc((s) => s.select)
   const handlers = useNodeInteraction(element)
-  // Stable across renders (only `pens` changes it) so InkStrokes' memoized draws hold.
+  // Stable across renders (only `pens` changes them) so InkStrokes' memoized draws hold.
   const colorFor = useMemo(() => (pen: number) => pens.find((p) => p.id === pen)?.color ?? '#1a1a1a', [pens])
+  const widthFor = useMemo(() => (pen: number) => penWidthMm(pens.find((p) => p.id === pen)), [pens])
 
   // Double-click enters a *clip*: select its first content member so it renders raw for editing (the
   // clip's mask is the privileged member). That stays on mobile too — it's the only way into a clip.
@@ -104,7 +106,7 @@ function ContainerNodeImpl({ element, membersOf, pxPerMm, interactive = true, re
     >
       {/* Container geometry already has each member's pressure baked in (place gain in
           group/clipLocalGeometry) and carries per-stroke pens → gain 1, per-stroke colours. */}
-      <InkStrokes geom={geom} pxPerMm={pxPerMm} colorFor={colorFor} pressureOn={pressureOn} />
+      <InkStrokes geom={geom} pxPerMm={pxPerMm} colorFor={colorFor} widthFor={widthFor} pressureOn={pressureOn} />
     </Group>
   )
 }

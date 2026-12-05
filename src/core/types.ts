@@ -196,6 +196,9 @@ export interface Pen {
   name: string
   /** Display colour for the canvas (not sent to the machine). */
   color: string
+  /** Nominal pen-tip stroke width in mm at full pressure (display, export, and flood fill; not
+   *  sent to the machine). Absent in older docs/profiles ⇒ default 0.4 mm. */
+  width?: number
 }
 
 /** A page-space alignment point. At most one per document; produces no ink. At the start of a

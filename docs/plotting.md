@@ -7,10 +7,11 @@ parts you use day to day.
 
 ## Pens and pressure
 
-The machine profile carries a pen palette. Colors are display-only (the plotter draws with
-whatever you clamp into it) - what matters is that **palette order is plot order**: the job
-draws everything for the first pen, pauses so you can swap, then continues with the next. Each
-element picks its pen in the inspector; Logo programs can also
+The machine profile carries a pen palette. Each pen has a display color, name, and stroke width in
+mm (used on screen, in exports, and for flood fill - the plotter draws with whatever you clamp into
+it). What matters at plot time is that **palette order is plot order**: the job draws everything
+for the first pen, pauses so you can swap, then continues with the next. Each element picks its pen
+in the inspector; Logo programs can also
 [switch pens mid-program](logo-tutorial.md#pens-and-pressure).
 
 Pressure (0 to 1) is an element's line weight. On screen it renders as stroke width; on machines

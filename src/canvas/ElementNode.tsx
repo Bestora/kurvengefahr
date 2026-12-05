@@ -14,6 +14,7 @@ import { useRasterImage } from './useRasterImage'
 import type { RasterParams } from '../elements/raster'
 import { useNodeInteraction } from './useNodeInteraction'
 import { InkStrokes } from './InkStrokes'
+import { penWidthMm } from './penWidth'
 import { isMobileViewport } from '../ui/mobile'
 
 interface Props {
@@ -41,13 +42,15 @@ function ElementNodeImpl({ element, pxPerMm, interactive = true, readOnly = fals
   // Effected local geometry — the post-effect strokes that actually plot (the source stays editable;
   // NodeEditLayer/GhostLayer show the pre-effect shape). Memoized in effectedLocal, so this is cheap.
   const geom = effectedLocal(element)
-  // Stable across renders (only `pens` changes it) so InkStrokes' memoized draws hold.
+  // Stable across renders (only `pens` changes them) so InkStrokes' memoized draws hold.
   const colorFor = useMemo(() => (pen: number) => pens.find((p) => p.id === pen)?.color ?? '#1a1a1a', [pens])
+  const widthFor = useMemo(() => (pen: number) => penWidthMm(pens.find((p) => p.id === pen)), [pens])
   // Local geometry carries the generator's pens; the element's chosen pen is stamped on later in
-  // the pipeline (page space). So colour single-pen elements by `element.pen`, and only honour a
+  // the pipeline (page space). So style single-pen elements by `element.pen`, and only honour a
   // stroke's own pen for natively multi-colour types.
   const multiPen = isMultiPen(element.type)
   const elementColor = colorFor(element.pen)
+  const elementWidth = widthFor(element.pen)
   // Pressure shows as line weight (display only): the element's single pressure is a display gain on
   // the generator's per-point pressure (mirroring `place`, which multiplies it in at plot time). A
   // natively variable-pressure generator (raster `pressurehatch`) then reads as tonal weight; the
@@ -98,6 +101,8 @@ function ElementNodeImpl({ element, pxPerMm, interactive = true, readOnly = fals
           pxPerMm={pxPerMm}
           colorFor={colorFor}
           fixedColor={multiPen ? undefined : elementColor}
+          widthFor={widthFor}
+          fixedWidth={multiPen ? undefined : elementWidth}
           pressureOn={pressureOn}
           gain={gain}
           dash={element.dash}

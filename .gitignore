@@ -8,7 +8,7 @@ share-api/target/
 .DS_Store
 __pycache__/
 *.pyc
-
+.gemini/
 # Raw pretrained TF checkpoint (converted to public/models/*.f16.bin by tools/convert_weights.py).
 # Only the derived f16 blob is committed; the checkpoint is large and fetched on demand.
 tools/checkpoints/

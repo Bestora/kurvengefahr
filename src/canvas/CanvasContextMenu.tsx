@@ -27,6 +27,7 @@ import { isMultiPen } from '../elements/registry'
 import { MOD_KEY } from '../ui/shortcuts'
 import { ContextMenu, MenuItem, MenuSeparator, MenuLabel } from '../ui/primitives'
 import { copySelectionToClipboard, cutSelectionToClipboard, pasteFromClipboard } from '../store/clipboard'
+import { penWidthMm } from './penWidth'
 import {
   useNodeSelection,
   deleteSelectedNodes,
@@ -168,7 +169,10 @@ export function CanvasContextMenu({ menu, onClose }: { menu: CanvasMenuState; on
               <MenuItem key={p.id} onClick={() => d().setPenSelected(p.id)}>
                 <PenSwatch color={p.color} />
                 <span className="truncate">{p.name}</span>
-                {p.id === commonPen && <Check size={14} className="ml-auto text-accent-text" />}
+                <span className="ml-auto pl-3 text-2xs tabular-nums text-faint">
+                  {Number(penWidthMm(p).toFixed(2))} mm
+                </span>
+                {p.id === commonPen && <Check size={14} className="shrink-0 text-accent-text" />}
               </MenuItem>
             ))}
           </>

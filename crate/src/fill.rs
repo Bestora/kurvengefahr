@@ -13,8 +13,9 @@ use crate::raster::trace_mask;
 const MAX_CELLS: usize = 8_000_000;
 
 /// Flood fill from `(seed_x, seed_y)` on the page `[0,0]..[page_w,page_h]` (mm). `xy`/`offsets` are
-/// the boundary strokes (flat points + CSR stroke offsets, point units), each `stroke_width` mm
-/// thick; `res` is the requested grid cell size (mm).
+/// the boundary strokes (flat points + CSR stroke offsets, point units); `stroke_widths` gives each
+/// stroke's pen width in mm (missing/non-positive entries fall back to the hairline floor); `res` is
+/// the requested grid cell size (mm).
 // Mirrors the flat wasm boundary (positional by design); `!(x > 0.0)` deliberately rejects NaN
 // along with non-positive values, which `x <= 0.0` would let through.
 #[allow(clippy::too_many_arguments, clippy::neg_cmp_op_on_partial_ord)]
@@ -23,7 +24,7 @@ pub fn flood(
     offsets: &[u32],
     seed_x: f32,
     seed_y: f32,
-    stroke_width: f32,
+    stroke_widths: &[f32],
     page_w: f32,
     page_h: f32,
     res: f32,
@@ -50,13 +51,19 @@ pub fn flood(
     // farthest a cell centre can sit from a line crossing its cell) guarantees even a hairline
     // marks a 4-connected barrier the fill can't slip through diagonally.
     let mut ink = vec![false; w * h];
-    let half = (stroke_width * 0.5).max(res * 0.71);
+    let min_half = res * 0.71;
     for s in 0..offsets.len().saturating_sub(1) {
         let a = offsets[s] as usize;
         let b = offsets[s + 1] as usize;
         if b <= a {
             continue;
         }
+        let sw = stroke_widths.get(s).copied().unwrap_or(0.0);
+        let half = if sw > 0.0 {
+            (sw * 0.5).max(min_half)
+        } else {
+            min_half
+        };
         if b - a == 1 {
             let p = (xy[2 * a], xy[2 * a + 1]);
             mark_capsule(&mut ink, w, h, res, p, p, half); // a dot
@@ -191,7 +198,7 @@ mod tests {
     #[test]
     fn fills_inside_a_closed_square() {
         let (xy, off) = square();
-        let out = flood(&xy, &off, 20.0, 20.0, 0.4, 50.0, 50.0, 0.1);
+        let out = flood(&xy, &off, 20.0, 20.0, &[0.4; 4], 50.0, 50.0, 0.1);
         assert_eq!(out.len(), 1);
         let p = &out[0].points;
         assert_eq!(
@@ -207,9 +214,30 @@ mod tests {
     }
 
     #[test]
+    fn respects_per_stroke_widths() {
+        let (xy, off) = square();
+        // Top edge (index 0) is a thick 4 mm marker; the other three edges are thin 0.4 mm lines.
+        let out = flood(
+            &xy,
+            &off,
+            20.0,
+            20.0,
+            &[4.0, 0.4, 0.4, 0.4],
+            50.0,
+            50.0,
+            0.1,
+        );
+        assert_eq!(out.len(), 1);
+        let (x0, y0, x1, y1) = bbox(&out[0].points);
+        for (got, want) in [(x0, 10.2), (y0, 12.0), (x1, 29.8), (y1, 29.8)] {
+            assert!((got - want).abs() < 0.5, "edge {got} should be near {want}");
+        }
+    }
+
+    #[test]
     fn seed_on_a_stroke_fills_nothing() {
         let (xy, off) = square();
-        let out = flood(&xy, &off, 10.0, 20.0, 0.4, 50.0, 50.0, 0.1);
+        let out = flood(&xy, &off, 10.0, 20.0, &[0.4; 4], 50.0, 50.0, 0.1);
         assert!(out.is_empty());
     }
 
@@ -232,14 +260,14 @@ mod tests {
                 (20.0, 17.0),
             ],
         ]);
-        let out = flood(&xy, &off, 12.0, 12.0, 0.4, 50.0, 50.0, 0.1);
+        let out = flood(&xy, &off, 12.0, 12.0, &[0.4; 2], 50.0, 50.0, 0.1);
         assert_eq!(out.len(), 2, "outer ring + the island's hole ring");
     }
 
     #[test]
     fn unenclosed_seed_fills_to_the_page_edge() {
         let (xy, off) = square();
-        let out = flood(&xy, &off, 2.0, 2.0, 0.4, 50.0, 50.0, 0.1);
+        let out = flood(&xy, &off, 2.0, 2.0, &[0.4; 4], 50.0, 50.0, 0.1);
         // Outside the square: the page-edge-bounded region, with the square as a hole.
         assert_eq!(out.len(), 2);
         let (x0, y0, x1, y1) = bbox(&out[0].points);
@@ -258,7 +286,7 @@ mod tests {
             vec![(30.0, 30.0), (10.0, 30.0)],
             vec![(10.0, 30.0), (10.0, 10.0)],
         ]);
-        let out = flood(&xy, &off, 20.0, 20.0, 0.4, 50.0, 50.0, 0.1);
+        let out = flood(&xy, &off, 20.0, 20.0, &[0.4; 4], 50.0, 50.0, 0.1);
         let (x0, y0, x1, y1) = bbox(&out[0].points);
         assert!(
             x0 < 0.3 && y0 < 0.3 && x1 > 49.7 && y1 > 49.7,
@@ -268,7 +296,7 @@ mod tests {
         // A zero-width boundary must still block: the rasterizer's half-width floor keeps even a
         // hairline 4-connected.
         let (xy, off) = square();
-        let out = flood(&xy, &off, 20.0, 20.0, 0.0, 50.0, 50.0, 0.1);
+        let out = flood(&xy, &off, 20.0, 20.0, &[0.0; 4], 50.0, 50.0, 0.1);
         assert_eq!(out.len(), 1);
         let (x0, _, x1, _) = bbox(&out[0].points);
         assert!(
@@ -280,9 +308,9 @@ mod tests {
     #[test]
     fn off_page_seed_or_empty_page() {
         let (xy, off) = square();
-        assert!(flood(&xy, &off, -5.0, 20.0, 0.4, 50.0, 50.0, 0.1).is_empty());
+        assert!(flood(&xy, &off, -5.0, 20.0, &[0.4; 4], 50.0, 50.0, 0.1).is_empty());
         // No strokes at all: the whole page becomes one ring.
-        let out = flood(&[], &[0], 20.0, 20.0, 0.4, 50.0, 50.0, 0.1);
+        let out = flood(&[], &[0], 20.0, 20.0, &[], 50.0, 50.0, 0.1);
         assert_eq!(out.len(), 1);
     }
 }

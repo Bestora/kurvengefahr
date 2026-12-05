@@ -22,7 +22,7 @@ function rgbOps(hex: string): string {
 
 /** The plottable geometry rendered as a PDF Blob (bed-sized page, per-pen stroke colors). */
 export function buildPdfBlob(): Blob {
-  const { geom, bed, penColor, pressureOn } = plottable()
+  const { geom, bed, penColor, penWidth, pressureOn } = plottable()
   const { pens } = useDoc.getState().profile
   const groups = byPen(geom, pens.map((p) => p.id))
 
@@ -30,6 +30,7 @@ export function buildPdfBlob(): Blob {
   // scale mm→pt, flip y. Line widths pass through the CTM, so `w` operands are plain mm too.
   let cs = `${f3(MM_TO_PT)} 0 0 ${f3(-MM_TO_PT)} 0 ${f3(bed.height * MM_TO_PT)} cm\n1 J\n1 j\n`
   for (const [pen, strokes] of groups) {
+    const nominal = penWidth(pen)
     cs += `${rgbOps(penColor(pen))} RG\n`
     for (const s of strokes) {
       if (s.points.length < 2) continue
@@ -38,11 +39,11 @@ export function buildPdfBlob(): Blob {
         for (let i = 1; i < s.points.length; i++) {
           const a = s.points[i - 1]
           const b = s.points[i]
-          const w = displayPenWidthMm(((a.pressure ?? 1) + (b.pressure ?? 1)) / 2, true)
+          const w = displayPenWidthMm(((a.pressure ?? 1) + (b.pressure ?? 1)) / 2, true, nominal)
           cs += `${f3(w)} w ${f3(a.x)} ${f3(a.y)} m ${f3(b.x)} ${f3(b.y)} l S\n`
         }
       } else {
-        cs += `${f3(displayPenWidthMm(s.points[0].pressure ?? 1, pressureOn))} w\n`
+        cs += `${f3(displayPenWidthMm(s.points[0].pressure ?? 1, pressureOn, nominal))} w\n`
         cs += s.points.map((p, i) => `${f3(p.x)} ${f3(p.y)} ${i ? 'l' : 'm'}`).join(' ') + ' S\n'
       }
     }

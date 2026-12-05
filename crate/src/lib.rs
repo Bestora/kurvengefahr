@@ -436,10 +436,10 @@ pub fn boolean(
 }
 
 /// Flood fill from a seed point (page mm): the given strokes (flat xy + CSR `offsets`, point
-/// units), each `stroke_width` mm thick, act as boundaries; the page rect `[0,0]..[page_w,page_h]`
-/// bounds the fill. Returns the enclosed region's boundary as closed rings (outer + holes) that a
-/// path element adopts as its even-odd contours; empty if the seed lands on a stroke or off the
-/// page. `res` is the fill grid's cell size (mm).
+/// units), with per-stroke `stroke_widths` (mm), act as boundaries; the page rect
+/// `[0,0]..[page_w,page_h]` bounds the fill. Returns the enclosed region's boundary as closed rings
+/// (outer + holes) that a path element adopts as its even-odd contours; empty if the seed lands on
+/// a stroke or off the page. `res` is the fill grid's cell size (mm).
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)] // the flat CSR boundary (serde.ts) is positional by design
 pub fn flood_fill(
@@ -447,7 +447,7 @@ pub fn flood_fill(
     offsets: &[u32],
     seed_x: f32,
     seed_y: f32,
-    stroke_width: f32,
+    stroke_widths: &[f32],
     page_w: f32,
     page_h: f32,
     res: f32,
@@ -457,7 +457,7 @@ pub fn flood_fill(
         offsets,
         seed_x,
         seed_y,
-        stroke_width,
+        stroke_widths,
         page_w,
         page_h,
         res,

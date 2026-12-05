@@ -44,9 +44,10 @@ popular models.
   boundaries, with hidden lines removed or kept and a perspective or orthographic camera.
 - **Hatch fills** - a pen can't lay solid ink, so closed shapes fill with lines, rings, one-line
   Fermat spirals, Hilbert curves, mazes, and friends, at an adjustable density.
-- **Made for pens** - a pen per element with color-grouped output and swap pauses, pressure as line
-  weight (mapped to Z on spring-loaded holders), dashed strokes, travel-optimized ordering, a
-  registration pause to line up the paper, and a scrubbable preview of the exact toolpath.
+- **Made for pens** - a pen per element with configurable color and stroke width, color-grouped
+  output and swap pauses, pressure as line weight (mapped to Z on spring-loaded holders), dashed
+  strokes, travel-optimized ordering, a registration pause to line up the paper, and a scrubbable
+  preview of the exact toolpath.
 - **Plot it** - download G-code, send it to a PrusaLink printer with the companion Bridge
   extension, or plot live over Web Serial with pause/resume and a moving playhead - AxiDraw-style
   machines and GRBL 1.1 plotters (Z-axis or servo pen, optional homing) alike. Vinyl cutters with

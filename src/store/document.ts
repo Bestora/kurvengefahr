@@ -32,7 +32,7 @@ import { cornerNode, defaultHatch, pathOutlineStrokes, weldContours } from '../e
 import type { Contour, PathNode, PathParams, RectParams, EllipseParams, PolygonParams, Hatch } from '../elements/shapes'
 import { rectGeometry, ellipseGeometry, polygonGeometry, booleanGeometry, floodFillGeometry, simplifyPolyline, type Rings } from '../core/wasm/shapes'
 import { buildPageGeometry } from '../core/pipeline'
-import { PEN_WIDTH_MM } from '../canvas/penWidth'
+import { penWidthMm } from '../canvas/penWidth'
 
 /** Tessellated local-mm outline of a closed shape (rect/ellipse/polygon), or null for other types. */
 function shapeOutline(el: DocElement): Geometry | null {
@@ -683,12 +683,14 @@ export const useDoc = create<DocStore>((set, get) => ({
     const bed = state.profile.bed
     if (at.x < 0 || at.y < 0 || at.x > bed.width || at.y > bed.height) return false
     // Everything visible on the canvas bounds the fill — including hatch lines and earlier fills —
-    // at the width the ink renders on screen, so the fill stops exactly where the eye says it should.
+    // at the width each stroke renders on screen, so the fill stops exactly where the eye says it should.
     const boundaries = buildPageGeometry(state.elements)
+    const { pens } = state.profile
+    const widths = new Float32Array(boundaries.map((s) => penWidthMm(pens.find((p) => p.id === s.pen))))
     // ~2000 cells across the page, floored so the grid can't get so fine it crawls, capped so a
     // deliberate hairline gap under 0.2 mm still reads as a gap rather than fusing shut.
     const res = Math.min(0.2, Math.max(0.05, Math.max(bed.width, bed.height) / 2000))
-    const rings = floodFillGeometry(boundaries, at, PEN_WIDTH_MM, bed.width, bed.height, res)
+    const rings = floodFillGeometry(boundaries, at, widths, bed.width, bed.height, res)
     const contours = rings.map((s) => pointsToContour(s.points)).filter((c) => c.closed && c.nodes.length >= 3)
     if (!contours.length) return false // seed landed on ink
     const newEl: DocElement = {

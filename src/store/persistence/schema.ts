@@ -11,6 +11,7 @@
 //     callers report it and leave the stored bytes untouched rather than mangling them.
 import type { DocElement, Fiducial, MachineProfile, Transform } from '../../core/types'
 import { IDENTITY_TRANSFORM } from '../../core/types'
+import { MIN_PEN_WIDTH_MM, PEN_WIDTH_MM } from '../../canvas/penWidth'
 import { AXIDRAW_V3, GRBL_PLOTTER, HPGL_CUTTER, PRUSA_MK4 } from '../profiles'
 import { isContainer, isKnownType, sanitizeParams } from '../../elements/registry'
 import { sanitizeEffects } from '../../effects/registry'
@@ -41,8 +42,10 @@ import { sanitizeEffects } from '../../effects/registry'
 // them.
 // v11: the `hpgl` machine kind (library v4 likewise). No migration (additive kind); the bump fences
 // off older apps that coerce an hpgl profile to prusa.
-export const CURRENT_DOC_SCHEMA = 11
-export const CURRENT_LIBRARY_SCHEMA = 4
+// v12: per-pen stroke `width` in mm (library v5 likewise). Additive field, backfilled to 0.4 mm by
+// `sanitizePen`; the bump fences off older apps that would silently drop custom pen widths.
+export const CURRENT_DOC_SCHEMA = 12
+export const CURRENT_LIBRARY_SCHEMA = 5
 export const CURRENT_TOOLS_SCHEMA = 1
 
 export const DOC_FILE_KIND = 'kurvengefahr/document'
@@ -90,7 +93,8 @@ function sanitizeTransform(t: unknown): Transform {
 
 function sanitizePen(p: unknown, i: number) {
   const o = isObj(p) ? p : {}
-  return { id: num(o.id, i), name: str(o.name, `Pen ${i + 1}`), color: str(o.color, '#1a1a1a') }
+  const w = typeof o.width === 'number' && Number.isFinite(o.width) && o.width > 0 ? Math.max(MIN_PEN_WIDTH_MM, o.width) : PEN_WIDTH_MM
+  return { id: num(o.id, i), name: str(o.name, `Pen ${i + 1}`), color: str(o.color, '#1a1a1a'), width: w }
 }
 
 /** Coerce any object into a valid MachineProfile, dispatching on `kind` (unknown kinds coerce to

@@ -1,6 +1,7 @@
 // Shared numeric controls (Num, SliderNum) + pen palette UI (PenSwatch, PenSelect).
 import { useEffect, useState } from 'react'
 import { useDoc } from '../../store/document'
+import { MIN_PEN_WIDTH_MM, penWidthMm } from '../../canvas/penWidth'
 import { Field, controlClass, cx } from '../primitives'
 
 // Display value rounded to a sensible number of decimals (full precision is still stored and
@@ -168,6 +169,79 @@ export function PenSwatch({ color }: { color: string }) {
   )
 }
 
+/** Compact numeric input for a pen's stroke width (mm) with an inline `mm` suffix. Mirrors
+ *  {@link Num}'s local-edit-then-commit behaviour so typing `0.25` never flickers through `0`. */
+export function PenWidthInput({
+  value,
+  onChange,
+  'aria-label': ariaLabel,
+  title = 'Pen stroke width in mm (display, export, and flood fill — not sent to the machine)',
+}: {
+  value: number
+  onChange: (v: number) => void
+  'aria-label': string
+  title?: string
+}) {
+  const step = 0.1
+  const [text, setText] = useState(() => display(value))
+  const [focused, setFocused] = useState(false)
+
+  useEffect(() => {
+    if (!focused) setText(display(value))
+  }, [value, focused])
+
+  const stepBy = (dir: number) => {
+    const base = Number.isFinite(parseFloat(text)) ? parseFloat(text) : value
+    const next = Math.max(MIN_PEN_WIDTH_MM, Number(((Number.isFinite(base) ? base : value) + dir * step).toFixed(6)))
+    setText(display(next))
+    onChange(next)
+  }
+
+  return (
+    <div className="relative flex w-[74px] shrink-0 items-center" title={title}>
+      <input
+        type="text"
+        inputMode="decimal"
+        aria-label={ariaLabel}
+        className={cx(
+          'h-8 w-full rounded-md border border-border bg-surface pl-1.5 pr-7 text-right text-sm tabular-nums text-text outline-none',
+          'transition-colors hover:border-border-strong focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/35',
+        )}
+        value={text}
+        onFocus={() => setFocused(true)}
+        onBlur={(e) => {
+          setFocused(false)
+          const n = parseFloat(e.target.value)
+          if (Number.isFinite(n) && n > 0) {
+            const clamped = Math.max(MIN_PEN_WIDTH_MM, n)
+            if (clamped !== value) onChange(clamped)
+            setText(display(clamped))
+          } else {
+            setText(display(value))
+          }
+        }}
+        onChange={(e) => {
+          setText(e.target.value)
+          const n = parseFloat(e.target.value)
+          if (Number.isFinite(n) && n >= MIN_PEN_WIDTH_MM) onChange(n)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            stepBy(1)
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            stepBy(-1)
+          }
+        }}
+      />
+      <span className="pointer-events-none absolute right-1.5 text-2xs text-faint" aria-hidden>
+        mm
+      </span>
+    </div>
+  )
+}
+
 /** Assign an element (or selection) to a pen. `value === null` = a mixed selection. */
 export function PenSelect({ value, onChange }: { value: number | null; onChange: (pen: number) => void }) {
   const pens = useDoc((s) => s.profile.pens)
@@ -184,7 +258,7 @@ export function PenSelect({ value, onChange }: { value: number | null; onChange:
           {value === null && <option value="">Mixed</option>}
           {pens.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name}
+              {p.name} ({display(penWidthMm(p))} mm)
             </option>
           ))}
         </select>

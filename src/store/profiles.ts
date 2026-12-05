@@ -7,8 +7,9 @@
 // kind), EleksDraw per the EleksMaker wiki, Prusa beds per prusa3d specs. Motion/servo/feed
 // defaults are the family's, not per-machine — dial in on the hardware.
 import type { AxidrawProfile, GrblProfile, HpglProfile, MachineProfile, PrusaProfile } from '../core/types'
+import { PEN_WIDTH_MM } from '../canvas/penWidth'
 
-const DEFAULT_PENS = [{ id: 0, name: 'Pen 1', color: '#1a1a1a' }]
+const DEFAULT_PENS = [{ id: 0, name: 'Pen 1', color: '#1a1a1a', width: PEN_WIDTH_MM }]
 
 /** Presets are grouped by kind in the profile picker, under these labels. */
 export const PRESET_GROUP_LABELS: Record<MachineProfile['kind'], string> = {
@@ -143,7 +144,7 @@ const ATOMSTACK_A5_PRO_PLUS: GrblProfile = {
   pen: { mode: 'servo', upS: 0, downS: 300, raiseMs: 0, lowerMs: 0 },
   homing: true,
   laser: { dryRun: false },
-  pens: [{ id: 0, name: 'Laser', color: '#1a1a1a' }],
+  pens: [{ id: 0, name: 'Laser', color: '#1a1a1a', width: PEN_WIDTH_MM }],
 }
 const ATOMSTACK_A5_PRO_PLUS_DRY: GrblProfile = {
   ...structuredClone(ATOMSTACK_A5_PRO_PLUS),

@@ -125,21 +125,21 @@ export function booleanGeometry(op: number, subj: Rings, clip: Rings): Geometry 
   return decode(boolean(op, subj.xy, subj.starts, clip.xy, clip.starts))
 }
 
-/** Flood fill from a seed point (page mm): `boundaries` are the strokes that bound the fill (each
- *  `strokeWidth` mm thick — the display pen width, so the fill stops at the ink the user sees); the
- *  page rect `[0,0]..[pageW,pageH]` walls it in. Returns the region's boundary as closed rings
- *  (outer + holes, for even-odd contours); empty if the seed lands on a stroke or off the page.
- *  `res` is the fill grid's cell size (mm). */
+/** Flood fill from a seed point (page mm): `boundaries` are the strokes that bound the fill, and
+ *  `strokeWidths` gives each stroke's display pen width in mm (so the fill stops at the ink the
+ *  user sees); the page rect `[0,0]..[pageW,pageH]` walls it in. Returns the region's boundary as
+ *  closed rings (outer + holes, for even-odd contours); empty if the seed lands on a stroke or off
+ *  the page. `res` is the fill grid's cell size (mm). */
 export function floodFillGeometry(
   boundaries: Geometry,
   seed: Point,
-  strokeWidth: number,
+  strokeWidths: Float32Array,
   pageW: number,
   pageH: number,
   res: number,
 ): Geometry {
   const flat = flatten(boundaries)
-  return decode(flood_fill(flat.xy, flat.offsets, seed.x, seed.y, strokeWidth, pageW, pageH, res))
+  return decode(flood_fill(flat.xy, flat.offsets, seed.x, seed.y, strokeWidths, pageW, pageH, res))
 }
 
 export interface SvgImportRing {

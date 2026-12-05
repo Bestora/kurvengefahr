@@ -36,11 +36,14 @@ describe('validateProfile', () => {
     ).toBeGreaterThan(0)
   })
 
-  it('rejects non-positive motion limits and feeds', () => {
+  it('rejects non-positive motion limits, feeds, and pen widths', () => {
     expect(validateProfile(prusa({ feeds: { travel: 0, draw: 3000 } })).length).toBeGreaterThan(0)
     expect(validateProfile(grbl({ baudRate: 0 })).length).toBeGreaterThan(0)
     expect(
       validateProfile(axidraw({ motion: { drawSpeed: 25, travelSpeed: 100, acceleration: 0, cornering: 0.1 } })).length,
+    ).toBeGreaterThan(0)
+    expect(
+      validateProfile(prusa({ pens: [{ id: 0, name: 'Pen 1', color: '#1a1a1a', width: 0 }] })).length,
     ).toBeGreaterThan(0)
   })
 })

@@ -203,4 +203,20 @@ describe('sanitizeProfile', () => {
     for (const raw of [...GARBAGE, { kind: 'grbl', pen: { mode: 'servo', upS: 'x' } }, { kind: 'axidraw', servo: 7 }])
       expect(validateProfile(sanitizeProfile(raw))).toEqual([])
   })
+
+  it('sanitizes and round-trips pen stroke widths, backfilling older pens', () => {
+    const p = sanitizeProfile({
+      kind: 'prusa',
+      pens: [
+        { id: 0, name: 'Legacy', color: '#000' },
+        { id: 1, name: 'Marker', color: '#f00', width: 1.5 },
+        { id: 2, name: 'Tiny', color: '#00f', width: 0.01 },
+        { id: 3, name: 'Bad', color: '#0f0', width: -2 },
+      ],
+    })
+    expect(p.pens.map((pen) => pen.width)).toEqual([0.4, 1.5, 0.05, 0.4])
+    const parsed = parseProfilesFile(profilesFile([p]))
+    expect(parsed.status).toBe('ok')
+    if (parsed.status === 'ok') expect(parsed.value[0].pens).toEqual(p.pens)
+  })
 })

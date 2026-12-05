@@ -10,8 +10,9 @@ exports - is covered in [plotting](plotting.md).
 Common to all kinds:
 
 - **Bed** - the plottable area in mm. The canvas page is exactly the bed.
-- **Pens** - the palette. Colors are display-only (a plotter draws with whatever you clamp into
-  it); what matters is that list order is plot order, and the job pauses between pens so you can
+- **Pens** - the palette. Each pen has a display color, name, and stroke width in mm (used on the
+  canvas, in previews, in SVG/PDF/PNG exports, and for flood-fill boundaries; a plotter draws with
+  whatever you clamp into it). List order is plot order, and the job pauses between pens so you can
   swap.
 - **Fiducial** - an optional registration point. The plot first travels there and pauses, so you
   can line up the paper before the first stroke.

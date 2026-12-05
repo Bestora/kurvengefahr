@@ -46,7 +46,8 @@ import {
   textareaClass,
   cx,
 } from '../primitives'
-import { Num, PEN_PALETTE } from './controls'
+import { Num, PEN_PALETTE, PenWidthInput } from './controls'
+import { PEN_WIDTH_MM, penWidthMm } from '../../canvas/penWidth'
 import { CameraRegistrationSection } from './cameraSection'
 
 /** Profile selector + library actions. Built-ins seed the working profile; "Save as" stores the
@@ -172,8 +173,9 @@ function ProfileControls() {
   )
 }
 
-/** Pen palette editor. Pens are document-level (live on the profile); each is a colour + name.
- *  Plotting changes pens with an M0 pause, so order/contiguity is handled by the optimizer. */
+/** Pen palette editor. Pens are document-level (live on the profile); each is a colour, name, and
+ *  stroke width (mm). Plotting changes pens with an M0 pause, so order/contiguity is handled by the
+ *  optimizer. */
 function PensSection() {
   const pens = useDoc((s) => s.profile.pens)
   const setProfile = useDoc((s) => s.setProfile)
@@ -183,7 +185,10 @@ function PensSection() {
   const add = () => {
     const id = pens.reduce((m, p) => Math.max(m, p.id), -1) + 1
     setProfile({
-      pens: [...pens, { id, name: `Pen ${pens.length + 1}`, color: PEN_PALETTE[pens.length % PEN_PALETTE.length] }],
+      pens: [
+        ...pens,
+        { id, name: `Pen ${pens.length + 1}`, color: PEN_PALETTE[pens.length % PEN_PALETTE.length], width: PEN_WIDTH_MM },
+      ],
     })
   }
   const remove = (id: number) => {
@@ -193,12 +198,12 @@ function PensSection() {
 
   return (
     <>
-      <SectionTitle title="Each pen is a manual swap: an M0 pause in the G-code. The optimizer plots one pen fully before changing to the next.">
+      <SectionTitle title="Each pen is a manual swap: an M0 pause in the G-code. Colour and stroke width (mm) affect the canvas, exports, and flood fill; the optimizer plots one pen fully before changing to the next.">
         Pens
       </SectionTitle>
       <ul className="flex flex-col gap-1.5">
         {pens.map((p) => (
-          <li key={p.id} className="flex items-center gap-2">
+          <li key={p.id} className="flex items-center gap-1.5">
             <input
               type="color"
               value={p.color}
@@ -211,8 +216,13 @@ function PensSection() {
               type="text"
               value={p.name}
               onChange={(e) => update(p.id, { name: e.target.value })}
-              className={controlClass}
+              className={cx(controlClass, 'min-w-0 flex-1')}
               aria-label="Pen name"
+            />
+            <PenWidthInput
+              value={penWidthMm(p)}
+              aria-label={`${p.name} stroke width (mm)`}
+              onChange={(width) => update(p.id, { width })}
             />
             <IconButton
               aria-label={`Remove ${p.name}`}

@@ -63,4 +63,27 @@ describe('SVG export layering', () => {
     expect(tags[8]).toMatch(/^data-part="Fill" stroke=/)
     expect(tags.length).toBe(9)
   })
+
+  it('writes each pen’s configured stroke width into the SVG', () => {
+    const prev = useDoc.getState().profile
+    useDoc.setState({
+      profile: {
+        ...structuredClone(PRUSA_MK4),
+        bed: { width: 100, height: 80 },
+        penOffset: { x: 0, y: 0, z: 0 },
+        penZ: { up: 4, down: 0 }, // pressure off so paths inherit the pen group's stroke-width
+        pens: [
+          { id: 0, name: 'Fine', color: '#111111', width: 0.25 },
+          { id: 1, name: 'Marker', color: '#e5484d', width: 1.2 },
+        ],
+      },
+    })
+    try {
+      const svg = buildSvgMarkup()
+      expect(svg).toContain('stroke="#111111" stroke-width="0.250" data-pen="Fine"')
+      expect(svg).toContain('stroke="#e5484d" stroke-width="1.200" data-pen="Marker"')
+    } finally {
+      useDoc.setState({ profile: prev })
+    }
+  })
 })

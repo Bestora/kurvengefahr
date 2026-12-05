@@ -26,6 +26,10 @@ interface Props {
   colorFor: (pen: number) => string
   /** One colour for every stroke (single-pen element). Omit to colour each stroke by its own pen. */
   fixedColor?: string
+  /** Nominal pen width in mm by pen id (used when `fixedWidth` is omitted — multi-pen / container geometry). */
+  widthFor: (pen: number) => number
+  /** One nominal pen width in mm for every stroke (single-pen element). Omit to size each stroke by its own pen. */
+  fixedWidth?: number
   /** Whether the profile maps pressure to display weight. When false, everything draws at full width
    *  and the variable path is never taken (weight can't vary anyway). */
   pressureOn: boolean
@@ -52,7 +56,7 @@ function hasVaryingPressure(geom: Geometry): boolean {
   return false
 }
 
-export function InkStrokes({ geom, pxPerMm, colorFor, fixedColor, pressureOn, gain = 1, dash }: Props) {
+export function InkStrokes({ geom, pxPerMm, colorFor, fixedColor, widthFor, fixedWidth, pressureOn, gain = 1, dash }: Props) {
   const varying = useMemo(() => hasVaryingPressure(geom), [geom])
   const useShape = pressureOn && varying
 
@@ -66,7 +70,8 @@ export function InkStrokes({ geom, pxPerMm, colorFor, fixedColor, pressureOn, ga
       geom.map((stroke, i) => {
         const pts: number[] = []
         for (const p of stroke.points) pts.push(p.x, p.y)
-        const wMm = displayPenWidthMm((stroke.points[0]?.pressure ?? 1) * gain, pressureOn)
+        const nominal = fixedWidth ?? widthFor(stroke.pen)
+        const wMm = displayPenWidthMm((stroke.points[0]?.pressure ?? 1) * gain, pressureOn, nominal)
         return (
           <Line
             key={i}
@@ -77,12 +82,12 @@ export function InkStrokes({ geom, pxPerMm, colorFor, fixedColor, pressureOn, ga
             dash={useShape ? undefined : dashArr}
             lineCap="round"
             lineJoin="round"
-            hitStrokeWidth={12}
+            hitStrokeWidth={Math.max(12, wMm * pxPerMm)}
           />
         )
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [geom, pxPerMm, fixedColor, colorFor, gain, pressureOn, dashArr && dashArr.join(','), useShape],
+    [geom, pxPerMm, fixedColor, colorFor, fixedWidth, widthFor, gain, pressureOn, dashArr && dashArr.join(','), useShape],
   )
 
   // Variable path: a single Shape strokes every segment at its own pressure-weighted width. Width and
@@ -102,11 +107,12 @@ export function InkStrokes({ geom, pxPerMm, colorFor, fixedColor, pressureOn, ga
       for (const s of geom) {
         if (s.points.length < 2) continue
         ctx.strokeStyle = fixedColor ?? colorFor(s.pen)
+        const nominal = fixedWidth ?? widthFor(s.pen)
         for (let i = 1; i < s.points.length; i++) {
           const a = s.points[i - 1]
           const b = s.points[i]
           const pr = (((a.pressure ?? 1) + (b.pressure ?? 1)) / 2) * gain
-          ctx.lineWidth = displayPenWidthMm(pr, true) * k
+          ctx.lineWidth = displayPenWidthMm(pr, true, nominal) * k
           ctx.beginPath()
           ctx.moveTo(a.x, a.y)
           ctx.lineTo(b.x, b.y)
@@ -115,7 +121,7 @@ export function InkStrokes({ geom, pxPerMm, colorFor, fixedColor, pressureOn, ga
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [geom, pxPerMm, fixedColor, colorFor, gain, dash && `${dash.dash}/${dash.gap}`],
+    [geom, pxPerMm, fixedColor, colorFor, fixedWidth, widthFor, gain, dash && `${dash.dash}/${dash.gap}`],
   )
 
   if (!useShape) return <>{lines}</>
