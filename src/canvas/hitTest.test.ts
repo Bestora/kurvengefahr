@@ -242,4 +242,42 @@ describe('geometricLayerIntersection', () => {
 
     expect(getImageDataCalls).toBe(0)
   })
+
+  it('selects an image anywhere inside its BoxBounds when selectByArea is enabled while keeping region outlines on top', () => {
+    getImageDataCalls = 0
+    const stage = makeStageStub()
+    const layer = new Layer({ x: 0, y: 0, scaleX: 2, scaleY: 2 })
+    ;(layer as unknown as { parent: unknown }).parent = stage
+
+    const bed = new Rect({ name: 'bed', x: 0, y: 0, width: 200, height: 200, fill: '#ffffff' })
+    const elGroup = new Group({ id: 'img1', x: 30, y: 20, draggable: true })
+    // Invisible BoxBounds with listening=true (selectByArea enabled) and NO strokes at all
+    const bounds = new Rect({ name: 'box-bounds', x: 0, y: 0, width: 60, height: 40, listening: true })
+    elGroup.add(bounds)
+
+    const border = new Line({
+      name: 'r-border',
+      points: [40, 30, 80, 30, 80, 50, 40, 50],
+      closed: true,
+      fillEnabled: false,
+      stroke: '#2563eb',
+      strokeWidth: 1.4,
+      strokeScaleEnabled: false,
+      hitStrokeWidth: 16,
+      listening: true,
+    })
+    layer.add(bed, elGroup, border)
+
+    const px = (xMm: number, yMm: number) => ({ x: xMm * 2, y: yMm * 2 })
+    // Empty area inside image bounds (page 35, 25) -> hits BoxBounds
+    expect(geometricLayerIntersection(layer as unknown as Konva.Layer, px(35, 25))).toBe(bounds)
+    // Interior of unselected region (page 60, 40) -> passes through border and hits BoxBounds
+    expect(geometricLayerIntersection(layer as unknown as Konva.Layer, px(60, 40))).toBe(bounds)
+    // Directly on unselected region outline (page 60, 30) -> region border wins over BoxBounds
+    expect(geometricLayerIntersection(layer as unknown as Konva.Layer, px(60, 30))).toBe(border)
+    // Outside image bounds (page 100, 70) -> hits bed
+    expect(geometricLayerIntersection(layer as unknown as Konva.Layer, px(100, 70))).toBe(bed)
+
+    expect(getImageDataCalls).toBe(0)
+  })
 })

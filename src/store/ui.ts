@@ -26,6 +26,11 @@ interface UIStore {
    *  the button explains its own operand. Purely a hover cue; nothing reads it at click time. */
   operandHint: boolean
   setOperandHint: (on: boolean) => void
+  /** Canvas selection mode for raster images: false (default) = click traced toolpaths only;
+   *  true = click anywhere inside an image's bounding box to select/drag it. */
+  selectImageByArea: boolean
+  toggleSelectImageByArea: () => void
+  setSelectImageByArea: (on: boolean) => void
 }
 
 export const useUI = create<UIStore>((set) => ({
@@ -41,4 +46,7 @@ export const useUI = create<UIStore>((set) => ({
   setCodeDockHeight: (h) => set({ codeDockHeight: h }),
   operandHint: false,
   setOperandHint: (on) => set({ operandHint: on }),
+  selectImageByArea: false,
+  toggleSelectImageByArea: () => set((s) => ({ selectImageByArea: !s.selectImageByArea })),
+  setSelectImageByArea: (on) => set({ selectImageByArea: on }),
 }))

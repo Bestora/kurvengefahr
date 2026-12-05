@@ -121,11 +121,13 @@ export const ElementNode = memo(ElementNodeImpl)
 /** An invisible rect at the physical box of any type that declares a `provisionalExtent` (raster,
  *  model), so the element's bounds (and thus the selection Transformer) stay consistent even
  *  when it has no strokes yet — without it the Group would collapse to 0×0 and become
- *  un-resizable. `listening={false}` keeps click selection strokes-only (no new hit area). */
+ *  un-resizable. `listening` stays `false` by default (strokes-only selection) unless the toolbar's
+ *  "Select images by area" toggle (`useUI.selectImageByArea`) is enabled for raster elements. */
 function BoxBounds({ element }: { element: DocElement }) {
+  const hitArea = useUI((s) => element.type === 'raster' && s.selectImageByArea)
   const ext = getProvisionalExtent(element.type, element.params)
   if (!ext || ext.w <= 0 || ext.h <= 0) return null
-  return <Rect x={0} y={0} width={ext.w} height={ext.h} listening={false} />
+  return <Rect x={0} y={0} width={ext.w} height={ext.h} listening={hitArea} />
 }
 
 /** The raster element's source image, drawn faintly under its traced strokes as a registration

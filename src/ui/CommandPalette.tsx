@@ -48,6 +48,13 @@ function buildCommands(): Command[] {
 
   add('fit-all', 'Fit to bed', 'View', () => useViewport.getState().requestFit('all'))
   if (hasSel) add('fit-sel', 'Fit to selection', 'View', () => useViewport.getState().requestFit('selection'))
+  const selectImageByArea = useUI.getState().selectImageByArea
+  add(
+    'toggle-select-image-area',
+    selectImageByArea ? 'Select images by toolpaths only' : 'Select images by area',
+    'View',
+    () => useUI.getState().toggleSelectImageByArea(),
+  )
 
   add('undo', 'Undo', 'Edit', undo)
   add('redo', 'Redo', 'Edit', redo)

@@ -14,6 +14,7 @@ import {
   Maximize,
   Focus,
   MousePointer2,
+  SquareMousePointer,
 } from 'lucide-react'
 import { useDoc } from '../store/document'
 import { usePreview } from '../store/preview'
@@ -33,7 +34,7 @@ import { useSerial } from '../store/serial'
 import { usePlotSession } from '../store/plotSession'
 import { toast } from '../store/toast'
 import { SerialPlotCluster } from './PlotHUD'
-import { Button, IconButton, Menu, MenuItem, MenuSeparator } from './primitives'
+import { Button, IconButton, Menu, MenuItem, MenuSeparator, cx } from './primitives'
 import { MOD_KEY } from './shortcuts'
 import { DocumentMenu } from './DocumentMenu'
 import { useCommandPalette } from '../store/commandPalette'
@@ -83,6 +84,8 @@ export function Toolbar() {
   const previewActive = usePreview((s) => s.active)
   const toggleInspector = useUI((s) => s.toggleInspector)
   const toggleHelp = useUI((s) => s.toggleHelp)
+  const selectImageByArea = useUI((s) => s.selectImageByArea)
+  const toggleSelectImageByArea = useUI((s) => s.toggleSelectImageByArea)
   const canUndo = useHistory((s) => s.past.length > 0)
   const canRedo = useHistory((s) => s.future.length > 0)
   const device = useDoc((s) => s.profile.device)
@@ -218,6 +221,29 @@ export function Toolbar() {
       >
         <Redo2 size={17} />
       </IconButton>
+      <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden />
+
+      {/* Image hit mode: toolpaths only (default) vs anywhere inside an image's area */}
+      <Button
+        variant="ghost"
+        aria-pressed={selectImageByArea}
+        onClick={toggleSelectImageByArea}
+        aria-label="Select images by area"
+        title={
+          selectImageByArea
+            ? 'Select images by area (on) — click anywhere inside an image to select or move it'
+            : 'Select images by area (off) — click image toolpaths only; click to enable area selection'
+        }
+        className={cx(
+          'border px-2',
+          selectImageByArea
+            ? 'border-accent-border bg-accent-subtle text-accent-text hover:bg-accent-subtle hover:text-accent-text'
+            : 'border-transparent',
+        )}
+      >
+        <SquareMousePointer size={15} />
+        <span className="hidden lg:inline">Image area</span>
+      </Button>
       <span className="mx-1 hidden h-5 w-px bg-border sm:block" aria-hidden />
 
       {/* Regenerate edited (dirty) elements */}
