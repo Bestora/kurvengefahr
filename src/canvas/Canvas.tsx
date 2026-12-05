@@ -7,7 +7,7 @@
 //   - mouse-move       → publish cursor position (mm) to the status bar
 //   - right-click / touch long-press → context menu; two-finger drag/pinch → pan/zoom
 // The store stays authoritative for element transforms; the viewport is its own UI store.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DocElement } from '../core/types'
 import { Stage, Layer, Rect, Circle, Line, Transformer } from 'react-konva'
 import type Konva from 'konva'
@@ -18,6 +18,7 @@ import { useTools } from '../store/tools'
 import { useUI } from '../store/ui'
 import { useViewport, useCursor } from '../store/viewport'
 import { clampViewport, fitScale, MIN_SCALE, MAX_SCALE } from './viewport'
+import { geometricLayerIntersection } from './hitTest'
 import { drawableRegion } from '../core/pipeline/clip'
 import { ElementNode } from './ElementNode'
 import { ContainerNode } from './ContainerNode'
@@ -103,6 +104,14 @@ export function Canvas() {
 
   const hostRef = useRef<HTMLDivElement>(null)
   const trRef = useRef<Konva.Transformer>(null)
+  // Install pure geometric hit-testing on the canvas Layer so pointer/click/drag detection never
+  // reads `hitCanvas` pixels via `getImageData` (which Brave Shields & similar privacy tools
+  // randomize, breaking Konva's color-key hit matching).
+  const attachLayerHitTest = useCallback((layer: Konva.Layer | null) => {
+    if (!layer) return
+    layer.getIntersection = (pos) => geometricLayerIntersection(layer, pos)
+    layer.drawHit = () => layer
+  }, [])
   const pan = useRef({ active: false, lastX: 0, lastY: 0 })
   // Active pointers (by pointerId, client coords) — two of them drive a pinch zoom/pan gesture.
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map())
@@ -671,7 +680,7 @@ export function Canvas() {
           setHoverElement(false)
         }}
       >
-        <Layer x={vx} y={vy} scaleX={scale} scaleY={scale}>
+        <Layer ref={attachLayerHitTest} x={vx} y={vy} scaleX={scale} scaleY={scale}>
           <Rect
             name="bed"
             x={0}

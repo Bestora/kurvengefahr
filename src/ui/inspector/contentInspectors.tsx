@@ -1,4 +1,5 @@
 // Per-type inspectors for the content elements: handwriting / text / generative / raster / logo.
+import { useEffect, useState } from 'react'
 import {
   Ban,
   ChevronDown,
@@ -574,6 +575,12 @@ function RasterRegionsSection({
   const regions = params.regions ?? []
   const isDrawingHere = drawing?.elementId === id
   const selected = regions.find((r) => r.id === selectedRegionId) ?? null
+  // Collapsed by default when no regions exist; open by default whenever regions are defined.
+  const [open, setOpen] = useState(() => regions.length > 0)
+
+  useEffect(() => {
+    if (isDrawingHere || selected) setOpen(true)
+  }, [isDrawingHere, selected])
 
   const setRegions = (next: RasterRegion[]) =>
     onChange({ regions: next.length ? next : undefined })
@@ -593,195 +600,213 @@ function RasterRegionsSection({
 
   return (
     <>
-      <SectionTitle title="Select areas on the image to apply a different tracing method or exclude them. Regions stack in order: later regions override earlier ones.">
-        Regions
-      </SectionTitle>
-      <div className="mb-1.5 flex gap-1.5">
-        <Button
-          variant={isDrawingHere && drawing?.mode === 'method' ? 'primary' : 'default'}
-          className="h-7 min-w-0 flex-1 px-2 text-xs"
-          title="Drag on the image to select an area that uses its own image method"
-          onClick={() =>
-            isDrawingHere && drawing?.mode === 'method' ? cancelDraw() : startDraw(id, 'method')
-          }
-        >
-          <Paintbrush size={13} /> Method area
-        </Button>
-        <Button
-          variant={isDrawingHere && drawing?.mode === 'exclude' ? 'primary' : 'default'}
-          className="h-7 min-w-0 flex-1 px-2 text-xs"
-          title="Drag on the image to exclude an area from tracing"
-          onClick={() =>
-            isDrawingHere && drawing?.mode === 'exclude' ? cancelDraw() : startDraw(id, 'exclude')
-          }
-        >
-          <Ban size={13} /> Exclude area
-        </Button>
-      </div>
-
-      <div
-        role="radiogroup"
-        aria-label="Region shape"
-        className="mb-2 grid grid-cols-3 gap-0.5 rounded-md border border-border bg-bg p-0.5"
+      <button
+        type="button"
+        aria-expanded={open}
+        title="Select areas on the image to apply a different tracing method or exclude them. Regions stack in order: later regions override earlier ones."
+        onClick={() => setOpen((o) => !o)}
+        className="mb-2 mt-5 flex w-full cursor-pointer items-center gap-1.5 text-left text-2xs font-semibold uppercase tracking-wider text-muted transition-colors hover:text-text outline-none focus-visible:text-text"
       >
-        {REGION_SHAPES.map(({ kind, label, Icon }) => (
-          <button
-            key={kind}
-            type="button"
-            role="radio"
-            aria-checked={shapeKind === kind}
-            title={`Draw region as ${label.toLowerCase()}`}
-            onClick={() => setShapeKind(kind)}
-            className={cx(
-              'flex items-center justify-center gap-1 rounded px-1.5 py-1 text-xs font-medium transition-colors outline-none',
-              'focus-visible:ring-2 focus-visible:ring-accent/45',
-              shapeKind === kind ? 'bg-surface text-text shadow-panel' : 'text-muted hover:text-text',
-            )}
-          >
-            <Icon size={12} aria-hidden />
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {isDrawingHere && drawing && (
-        <Banner
-          action={
-            <IconButton
-              className="h-6 w-6"
-              aria-label="Cancel drawing region"
-              title="Cancel (Esc)"
-              onClick={cancelDraw}
+        <span aria-hidden className={cx('inline-block transition-transform', open && 'rotate-90')}>
+          ▶
+        </span>
+        <span>Regions</span>
+        {regions.length > 0 && (
+          <span className="ml-auto font-mono text-2xs font-normal tabular-nums text-faint">
+            {regions.length}
+          </span>
+        )}
+      </button>
+      {open && (
+        <>
+          <div className="mb-1.5 flex gap-1.5">
+            <Button
+              variant={isDrawingHere && drawing?.mode === 'method' ? 'primary' : 'default'}
+              className="h-7 min-w-0 flex-1 px-2 text-xs"
+              title="Drag on the image to select an area that uses its own image method"
+              onClick={() =>
+                isDrawingHere && drawing?.mode === 'method' ? cancelDraw() : startDraw(id, 'method')
+              }
             >
-              <X size={13} />
-            </IconButton>
-          }
-        >
-          Drag on the image to draw {drawing.mode === 'exclude' ? 'an excluded' : 'a method'} area.
-        </Banner>
-      )}
+              <Paintbrush size={13} /> Method area
+            </Button>
+            <Button
+              variant={isDrawingHere && drawing?.mode === 'exclude' ? 'primary' : 'default'}
+              className="h-7 min-w-0 flex-1 px-2 text-xs"
+              title="Drag on the image to exclude an area from tracing"
+              onClick={() =>
+                isDrawingHere && drawing?.mode === 'exclude' ? cancelDraw() : startDraw(id, 'exclude')
+              }
+            >
+              <Ban size={13} /> Exclude area
+            </Button>
+          </div>
 
-      {regions.length > 0 && (
-        <ul className="mb-2 flex flex-col gap-1">
-          {regions.map((r, idx) => {
-            const isSel = r.id === selectedRegionId
-            const ShapeIcon = REGION_SHAPES.find((s) => s.kind === r.shape.kind)?.Icon ?? Square
-            return (
-              <li
-                key={r.id}
-                onClick={() => selectRegion(isSel ? null : r.id)}
+          <div
+            role="radiogroup"
+            aria-label="Region shape"
+            className="mb-2 grid grid-cols-3 gap-0.5 rounded-md border border-border bg-bg p-0.5"
+          >
+            {REGION_SHAPES.map(({ kind, label, Icon }) => (
+              <button
+                key={kind}
+                type="button"
+                role="radio"
+                aria-checked={shapeKind === kind}
+                title={`Draw region as ${label.toLowerCase()}`}
+                onClick={() => setShapeKind(kind)}
                 className={cx(
-                  'flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors',
-                  isSel ? 'border-accent-border bg-accent-subtle' : 'border-border bg-surface hover:bg-bg',
+                  'flex items-center justify-center gap-1 rounded px-1.5 py-1 text-xs font-medium transition-colors outline-none',
+                  'focus-visible:ring-2 focus-visible:ring-accent/45',
+                  shapeKind === kind ? 'bg-surface text-text shadow-panel' : 'text-muted hover:text-text',
                 )}
               >
-                <span
-                  className={cx(
-                    'h-2.5 w-2.5 shrink-0 rounded-full',
-                    !r.enabled
-                      ? 'bg-zinc-300'
-                      : r.mode === 'exclude'
-                        ? 'bg-accent-solid'
-                        : 'bg-blue-600',
-                  )}
-                  aria-hidden
-                />
-                <ShapeIcon size={12} className="shrink-0 text-faint" aria-hidden />
-                <span className={cx('min-w-0 flex-1 truncate font-medium', !r.enabled && 'text-faint line-through')}>
-                  {r.mode === 'exclude' ? 'Exclude' : METHOD_LABELS[r.method]}
-                </span>
-                {regions.length > 1 && (
-                  <>
-                    <IconButton
-                      className="h-6 w-6"
-                      aria-label="Move region down"
-                      title="Move earlier (lower priority)"
-                      disabled={idx === 0}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        moveRegion(idx, -1)
-                      }}
-                    >
-                      <ChevronUp size={13} />
-                    </IconButton>
-                    <IconButton
-                      className="h-6 w-6"
-                      aria-label="Move region up"
-                      title="Move later (higher priority)"
-                      disabled={idx === regions.length - 1}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        moveRegion(idx, 1)
-                      }}
-                    >
-                      <ChevronDown size={13} />
-                    </IconButton>
-                  </>
-                )}
+                <Icon size={12} aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {isDrawingHere && drawing && (
+            <Banner
+              action={
                 <IconButton
                   className="h-6 w-6"
-                  aria-label={r.enabled ? 'Disable region' : 'Enable region'}
-                  title={r.enabled ? 'Disable region' : 'Enable region'}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    updateRegion(r.id, { enabled: !r.enabled })
-                  }}
+                  aria-label="Cancel drawing region"
+                  title="Cancel (Esc)"
+                  onClick={cancelDraw}
                 >
-                  {r.enabled ? <Eye size={13} /> : <EyeOff size={13} />}
+                  <X size={13} />
                 </IconButton>
-                <IconButton
-                  className="h-6 w-6 hover:text-accent-text"
-                  aria-label="Delete region"
-                  title="Delete region"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    removeRegion(r.id)
-                  }}
-                >
-                  <Trash2 size={13} />
-                </IconButton>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      {selected && (
-        <div className="mb-2 rounded-md border border-border bg-bg/60 p-2">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-2xs font-semibold uppercase tracking-wider text-muted">
-              Selected region
-            </span>
-            <button
-              type="button"
-              className="text-2xs text-muted hover:text-text"
-              onClick={() => selectRegion(null)}
+              }
             >
-              Done
-            </button>
-          </div>
-          <Field label="Action" title="Apply a specific tracing method in this area, or exclude it entirely.">
-            <select
-              className={controlClass}
-              value={selected.mode}
-              onChange={(e) => updateRegion(selected.id, { mode: e.target.value as RegionMode })}
-            >
-              <option value="method">Apply method</option>
-              <option value="exclude">Exclude area</option>
-            </select>
-          </Field>
-          {selected.mode === 'method' && (
-            <RasterMethodControls
-              params={selected}
-              onChange={(patch) => updateRegion(selected.id, patch)}
-              activePenWidth={activePenWidth}
-              pressureOn={pressureOn}
-            />
+              Drag on the image to draw {drawing.mode === 'exclude' ? 'an excluded' : 'a method'} area.
+            </Banner>
           )}
-          <p className="mt-1 text-2xs text-faint">
-            Drag the region on the canvas to move{selected.shape.kind !== 'polygon' ? ' or pull handles to resize' : ''}.
-          </p>
-        </div>
+
+          {regions.length > 0 && (
+            <ul className="mb-2 flex flex-col gap-1">
+              {regions.map((r, idx) => {
+                const isSel = r.id === selectedRegionId
+                const ShapeIcon = REGION_SHAPES.find((s) => s.kind === r.shape.kind)?.Icon ?? Square
+                return (
+                  <li
+                    key={r.id}
+                    onClick={() => selectRegion(isSel ? null : r.id)}
+                    className={cx(
+                      'flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors',
+                      isSel ? 'border-accent-border bg-accent-subtle' : 'border-border bg-surface hover:bg-bg',
+                    )}
+                  >
+                    <span
+                      className={cx(
+                        'h-2.5 w-2.5 shrink-0 rounded-full',
+                        !r.enabled
+                          ? 'bg-zinc-300'
+                          : r.mode === 'exclude'
+                            ? 'bg-accent-solid'
+                            : 'bg-blue-600',
+                      )}
+                      aria-hidden
+                    />
+                    <ShapeIcon size={12} className="shrink-0 text-faint" aria-hidden />
+                    <span className={cx('min-w-0 flex-1 truncate font-medium', !r.enabled && 'text-faint line-through')}>
+                      {r.mode === 'exclude' ? 'Exclude' : METHOD_LABELS[r.method]}
+                    </span>
+                    {regions.length > 1 && (
+                      <>
+                        <IconButton
+                          className="h-6 w-6"
+                          aria-label="Move region down"
+                          title="Move earlier (lower priority)"
+                          disabled={idx === 0}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            moveRegion(idx, -1)
+                          }}
+                        >
+                          <ChevronUp size={13} />
+                        </IconButton>
+                        <IconButton
+                          className="h-6 w-6"
+                          aria-label="Move region up"
+                          title="Move later (higher priority)"
+                          disabled={idx === regions.length - 1}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            moveRegion(idx, 1)
+                          }}
+                        >
+                          <ChevronDown size={13} />
+                        </IconButton>
+                      </>
+                    )}
+                    <IconButton
+                      className="h-6 w-6"
+                      aria-label={r.enabled ? 'Disable region' : 'Enable region'}
+                      title={r.enabled ? 'Disable region' : 'Enable region'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        updateRegion(r.id, { enabled: !r.enabled })
+                      }}
+                    >
+                      {r.enabled ? <Eye size={13} /> : <EyeOff size={13} />}
+                    </IconButton>
+                    <IconButton
+                      className="h-6 w-6 hover:text-accent-text"
+                      aria-label="Delete region"
+                      title="Delete region"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        removeRegion(r.id)
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </IconButton>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+
+          {selected && (
+            <div className="mb-2 rounded-md border border-border bg-bg/60 p-2">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-2xs font-semibold uppercase tracking-wider text-muted">
+                  Selected region
+                </span>
+                <button
+                  type="button"
+                  className="text-2xs text-muted hover:text-text"
+                  onClick={() => selectRegion(null)}
+                >
+                  Done
+                </button>
+              </div>
+              <Field label="Action" title="Apply a specific tracing method in this area, or exclude it entirely.">
+                <select
+                  className={controlClass}
+                  value={selected.mode}
+                  onChange={(e) => updateRegion(selected.id, { mode: e.target.value as RegionMode })}
+                >
+                  <option value="method">Apply method</option>
+                  <option value="exclude">Exclude area</option>
+                </select>
+              </Field>
+              {selected.mode === 'method' && (
+                <RasterMethodControls
+                  params={selected}
+                  onChange={(patch) => updateRegion(selected.id, patch)}
+                  activePenWidth={activePenWidth}
+                  pressureOn={pressureOn}
+                />
+              )}
+              <p className="mt-1 text-2xs text-faint">
+                Drag the region on the canvas to move{selected.shape.kind !== 'polygon' ? ' or pull handles to resize' : ''}.
+              </p>
+            </div>
+          )}
+        </>
       )}
     </>
   )
@@ -813,6 +838,7 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
       />
 
       <RasterRegionsSection
+        key={id}
         id={id}
         params={params}
         onChange={up}

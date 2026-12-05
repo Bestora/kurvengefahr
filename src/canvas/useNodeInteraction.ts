@@ -161,6 +161,9 @@ export function useNodeInteraction(element: DocElement): NodeHandlers {
       else commitTop(e.target)
       dragGesture = null
       endGesture()
+      // Ensure hit-canvas redraws after Konva finishes tearing down the drag (sibling overlays
+      // moved during onDragMove while Konva suppressed hit-graph draws).
+      e.target.getLayer()?.batchDraw()
     },
     onTransformEnd: (e) => {
       beginGesture()

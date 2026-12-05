@@ -171,6 +171,7 @@ export function NodeEditLayer({ pxPerMm }: { pxPerMm: number }) {
                     x={pg.x}
                     y={pg.y}
                     radius={ir}
+                    hitRadius={hitR}
                     hitFunc={hitCircle}
                     fill="#ffffff"
                     stroke="#9ca3af"
@@ -208,6 +209,7 @@ export function NodeEditLayer({ pxPerMm }: { pxPerMm: number }) {
                     x={pos.x}
                     y={pos.y}
                     radius={hr}
+                    hitRadius={hitR}
                     hitFunc={hitCircle}
                     fill="#6b7280"
                     draggable
@@ -255,6 +257,7 @@ export function NodeEditLayer({ pxPerMm }: { pxPerMm: number }) {
                   x={a.x}
                   y={a.y}
                   radius={selected ? r * 1.35 : r}
+                  hitRadius={hitR}
                   hitFunc={hitCircle}
                   fill={selected ? '#ffffff' : '#e5484d'}
                   stroke={selected ? '#e5484d' : '#ffffff'}

@@ -1,16 +1,30 @@
 // On-canvas overlay for the selected raster element's regions (method overrides + exclusions):
-// shows each region in the image's own local space (composed with any container transform), lets
-// the user click to select, drag to move, drag corner handles to resize rect/ellipse regions, and
-// renders the live draft while drawing a new region. All drag gestures wrap in beginGesture /
-// endGesture so undo collapses each drag into one step.
-import { Fragment, useEffect } from 'react'
-import { Circle, Ellipse, Group, Line, Rect } from 'react-konva'
+// renders every region and resize handle directly in page coordinates via `localToPage` /
+// `pageToLocal` (mirroring `NodeEditLayer`, avoiding nested Group transform/hit-canvas drift and
+// keeping stroke/handle sizes screen-constant under arbitrary move, rotate, scale, or flip).
+// Unselected regions only hit-test on their outline (`fillEnabled={false}`) so dragging the
+// underlying image over a region's interior works freely; once selected, the region is draggable
+// and exposes its resize handles. All drag gestures wrap in beginGesture / endGesture so undo
+// collapses each drag into one step.
+import { Fragment, useEffect, useRef } from 'react'
+import { Circle, Line } from 'react-konva'
 import type Konva from 'konva'
 import { useDoc } from '../store/document'
 import { beginGesture, endGesture } from '../store/history'
 import { useRasterRegions } from '../store/rasterRegions'
-import { effectiveTransform } from '../core/pipeline/place'
+import { effectiveTransform, localToPage } from '../core/pipeline/place'
+import { isCoarsePointer } from '../ui/mobile'
 import type { RasterParams, RasterRegion, RasterRegionShape } from '../elements/raster'
+import {
+  moveRegionByAnchorPage,
+  regionAnchoredPageGeometry,
+  regionAnchorLocal,
+  regionOutlinePagePoints,
+  resizeEllipseHandlePage,
+  resizeRectCornerPage,
+  type EllipseHandleKey,
+  type RectCornerKey,
+} from './rasterRegionGeom'
 
 const METHOD_STROKE = '#2563eb'
 const METHOD_FILL = 'rgba(37, 99, 235, 0.10)'
@@ -19,35 +33,6 @@ const EXCLUDE_STROKE = '#e5484d'
 const EXCLUDE_FILL = 'rgba(229, 72, 77, 0.12)'
 const EXCLUDE_FILL_SEL = 'rgba(229, 72, 77, 0.22)'
 const DISABLED_STROKE = '#9ca3af'
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
-
-function translateShape(shape: RasterRegionShape, dx: number, dy: number): RasterRegionShape {
-  if (shape.kind === 'rect') {
-    const x = clamp(shape.x + dx, 0, Math.max(0, 1 - shape.w))
-    const y = clamp(shape.y + dy, 0, Math.max(0, 1 - shape.h))
-    return { kind: 'rect', x, y, w: shape.w, h: shape.h }
-  }
-  if (shape.kind === 'ellipse') {
-    const cx = clamp(shape.cx + dx, 0, 1)
-    const cy = clamp(shape.cy + dy, 0, 1)
-    return { kind: 'ellipse', cx, cy, rx: shape.rx, ry: shape.ry }
-  }
-  // Keep polygon inside [0, 1] by clamping the translation delta against its bbox.
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const p of shape.points) {
-    minX = Math.min(minX, p.x)
-    minY = Math.min(minY, p.y)
-    maxX = Math.max(maxX, p.x)
-    maxY = Math.max(maxY, p.y)
-  }
-  const cdx = clamp(dx, -minX, 1 - maxX)
-  const cdy = clamp(dy, -minY, 1 - maxY)
-  return { kind: 'polygon', points: shape.points.map((p) => ({ x: p.x + cdx, y: p.y + cdy })) }
-}
 
 export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
   const elements = useDoc((s) => s.elements)
@@ -58,6 +43,23 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
   const draft = useRasterRegions((s) => s.draft)
   const selectRegion = useRasterRegions((s) => s.selectRegion)
 
+  const moveDragRef = useRef<{
+    regionId: string
+    startShape: RasterRegionShape
+    startAnchorLocal: { x: number; y: number }
+  } | null>(null)
+  const hoverStageRef = useRef<Konva.Stage | null>(null)
+
+  const clearHoverCursor = () => {
+    const st = hoverStageRef.current
+    if (st) {
+      st.container().style.cursor = ''
+      hoverStageRef.current = null
+    }
+  }
+
+  useEffect(() => clearHoverCursor, [])
+
   const el =
     selectedIds.length === 1 ? (elements.find((e) => e.id === selectedIds[0]) ?? null) : null
   const rasterId = el?.type === 'raster' ? el.id : null
@@ -66,6 +68,7 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
   useEffect(() => {
     const st = useRasterRegions.getState()
     if (!rasterId) {
+      clearHoverCursor()
       if (st.selectedRegionId || st.drawing || st.draft) st.clear()
       return
     }
@@ -89,8 +92,15 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
 
   const t = el.parent ? effectiveTransform(el, new Map(elements.map((e) => [e.id, e]))) : el.transform
   const lw = 1.4 / pxPerMm
-  const dash = [5 / pxPerMm, 3.5 / pxPerMm]
   const handleR = 4.5 / pxPerMm
+  const borderHitStrokePx = isCoarsePointer() ? 24 : 16
+  const hitR = (isCoarsePointer() ? 16 : 9) / pxPerMm
+  const hitCircle = (ctx: Konva.Context, shape: Konva.Shape) => {
+    ctx.beginPath()
+    ctx.arc(0, 0, hitR, 0, Math.PI * 2, false)
+    ctx.closePath()
+    ctx.fillStrokeShape(shape)
+  }
   const interactive = !drawing
 
   const updateRegionShape = (regionId: string, shape: RasterRegionShape) => {
@@ -117,73 +127,150 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
         : selected
           ? METHOD_FILL_SEL
           : METHOD_FILL
-    const strokeWidth = selected ? lw * 1.4 : lw
-    const regionDash = selected ? undefined : dash
+    const strokeWidthPx = selected ? 2 : 1.4
+    const dashPx = selected ? undefined : [5, 3.5]
 
-    const onSelect = (e: Konva.KonvaEventObject<Event>) => {
-      e.cancelBubble = true
-      selectRegion(r.id)
+    // Unselected regions never capture drags over their interior (so dragging the image itself
+    // still works freely): `fillEnabled={false}` ensures Konva's hit canvas only paints the
+    // outline stroke (`hitStrokeWidth`), and pressing on the border selects the region immediately
+    // (mirroring how `ElementNode` and `NodeEditLayer` select on mousedown/touchstart so slight
+    // pointer drift during a click never drops selection).
+    if (!selected) {
+      const pagePts = regionOutlinePagePoints(r.shape, tw, th, t)
+      const selectFromBorder = (e: Konva.KonvaEventObject<Event>) => {
+        e.cancelBubble = true
+        clearHoverCursor()
+        selectRegion(r.id)
+      }
+      return (
+        <Fragment key={r.id}>
+          <Line key={`${r.id}-fill`} points={pagePts} closed fill={fill} listening={false} />
+          <Line
+            key={`${r.id}-border`}
+            points={pagePts}
+            closed
+            fillEnabled={false}
+            stroke={stroke}
+            strokeWidth={strokeWidthPx}
+            strokeScaleEnabled={false}
+            dash={dashPx}
+            lineCap="round"
+            lineJoin="round"
+            hitStrokeWidth={borderHitStrokePx}
+            listening={interactive}
+            onMouseEnter={(e) => {
+              const stage = e.target.getStage()
+              if (stage) {
+                hoverStageRef.current = stage
+                stage.container().style.cursor = 'pointer'
+              }
+            }}
+            onMouseLeave={clearHoverCursor}
+            onMouseDown={(e) => {
+              if (e.evt.button !== 0) return
+              selectFromBorder(e)
+            }}
+            onTouchStart={(e) => {
+              if (e.evt.touches.length !== 1) return
+              selectFromBorder(e)
+            }}
+            onClick={selectFromBorder}
+            onTap={selectFromBorder}
+          />
+        </Fragment>
+      )
     }
 
-    const onDragStart = (e: Konva.KonvaEventObject<DragEvent>) => {
-      e.cancelBubble = true
-      selectRegion(r.id)
-      beginGesture()
-    }
+    // Selected region: rendered at its page-space anchor with relative vertices so dragging moves
+    // smoothly in page space while resize handles track live.
+    const { anchor, points: relPts } = regionAnchoredPageGeometry(r.shape, tw, th, t)
+    const body = (
+      <Line
+        key={`${r.id}-sel`}
+        x={anchor.x}
+        y={anchor.y}
+        points={relPts}
+        closed
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={strokeWidthPx}
+        strokeScaleEnabled={false}
+        lineJoin="round"
+        listening={interactive}
+        draggable={interactive}
+        onPointerDown={stopBubble}
+        onDragStart={(e) => {
+          e.cancelBubble = true
+          moveDragRef.current = {
+            regionId: r.id,
+            startShape: r.shape,
+            startAnchorLocal: regionAnchorLocal(r.shape, tw, th),
+          }
+          beginGesture()
+        }}
+        onDragMove={(e) => {
+          e.cancelBubble = true
+          const drag = moveDragRef.current
+          if (!drag || drag.regionId !== r.id) return
+          const res = moveRegionByAnchorPage(
+            drag.startShape,
+            drag.startAnchorLocal,
+            { x: e.target.x(), y: e.target.y() },
+            tw,
+            th,
+            t,
+          )
+          e.target.position(res.anchorPage)
+          updateRegionShape(r.id, res.shape)
+        }}
+        onDragEnd={(e) => {
+          e.cancelBubble = true
+          const drag = moveDragRef.current
+          if (drag && drag.regionId === r.id) {
+            const res = moveRegionByAnchorPage(
+              drag.startShape,
+              drag.startAnchorLocal,
+              { x: e.target.x(), y: e.target.y() },
+              tw,
+              th,
+              t,
+            )
+            e.target.position(res.anchorPage)
+            updateRegionShape(r.id, res.shape)
+          }
+          moveDragRef.current = null
+          endGesture()
+        }}
+      />
+    )
 
     if (r.shape.kind === 'rect') {
       const sh = r.shape
-      const x = sh.x * tw
-      const y = sh.y * th
-      const w = sh.w * tw
-      const h = sh.h * th
-
-      const corners = [
-        { k: 'tl', cx: x, cy: y, fx: x + w, fy: y + h },
-        { k: 'tr', cx: x + w, cy: y, fx: x, fy: y + h },
-        { k: 'br', cx: x + w, cy: y + h, fx: x, fy: y },
-        { k: 'bl', cx: x, cy: y + h, fx: x + w, fy: y },
+      const x0 = sh.x * tw
+      const y0 = sh.y * th
+      const x1 = (sh.x + sh.w) * tw
+      const y1 = (sh.y + sh.h) * th
+      const corners: { k: RectCornerKey; pos: { x: number; y: number } }[] = [
+        { k: 'tl', pos: localToPage(t, x0, y0) },
+        { k: 'tr', pos: localToPage(t, x1, y0) },
+        { k: 'br', pos: localToPage(t, x1, y1) },
+        { k: 'bl', pos: localToPage(t, x0, y1) },
       ]
-
       return (
         <Fragment key={r.id}>
-          <Rect
-            x={x}
-            y={y}
-            width={w}
-            height={h}
-            fill={fill}
-            stroke={stroke}
-            strokeWidth={strokeWidth}
-            dash={regionDash}
-            listening={interactive}
-            draggable={interactive}
-            onPointerDown={onSelect}
-            onDragStart={onDragStart}
-            onDragEnd={(e) => {
-              e.cancelBubble = true
-              const nx = e.target.x()
-              const ny = e.target.y()
-              const next = translateShape(sh, (nx - x) / tw, (ny - y) / th)
-              if (next.kind === 'rect') {
-                e.target.x(next.x * tw)
-                e.target.y(next.y * th)
-              }
-              updateRegionShape(r.id, next)
-              endGesture()
-            }}
-          />
-          {selected && interactive &&
+          {body}
+          {interactive &&
             corners.map((c) => (
               <Circle
-                key={c.k}
-                x={c.cx}
-                y={c.cy}
+                key={`${r.id}-${c.k}`}
+                x={c.pos.x}
+                y={c.pos.y}
                 radius={handleR}
+                hitRadius={hitR}
+                hitFunc={hitCircle}
                 fill="#ffffff"
                 stroke={stroke}
                 strokeWidth={lw}
-                hitStrokeWidth={12 / pxPerMm}
                 draggable
                 onPointerDown={stopBubble}
                 onDragStart={(e) => {
@@ -192,15 +279,9 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
                 }}
                 onDragMove={(e) => {
                   e.cancelBubble = true
-                  const px = clamp(e.target.x(), 0, tw)
-                  const py = clamp(e.target.y(), 0, th)
-                  e.target.x(px)
-                  e.target.y(py)
-                  const x0 = Math.min(px, c.fx)
-                  const y0 = Math.min(py, c.fy)
-                  const nw = Math.max(1, Math.abs(px - c.fx))
-                  const nh = Math.max(1, Math.abs(py - c.fy))
-                  updateRegionShape(r.id, { kind: 'rect', x: x0 / tw, y: y0 / th, w: nw / tw, h: nh / th })
+                  const res = resizeRectCornerPage(sh, c.k, { x: e.target.x(), y: e.target.y() }, tw, th, t)
+                  e.target.position(res.handlePage)
+                  updateRegionShape(r.id, res.shape)
                 }}
                 onDragEnd={(e) => {
                   e.cancelBubble = true
@@ -218,53 +299,27 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
       const cy = sh.cy * th
       const rx = sh.rx * tw
       const ry = sh.ry * th
-
-      const handles = [
-        { k: 'l', hx: cx - rx, hy: cy, axis: 'x' as const },
-        { k: 'r', hx: cx + rx, hy: cy, axis: 'x' as const },
-        { k: 't', hx: cx, hy: cy - ry, axis: 'y' as const },
-        { k: 'b', hx: cx, hy: cy + ry, axis: 'y' as const },
+      const handles: { k: EllipseHandleKey; pos: { x: number; y: number } }[] = [
+        { k: 'l', pos: localToPage(t, cx - rx, cy) },
+        { k: 'r', pos: localToPage(t, cx + rx, cy) },
+        { k: 't', pos: localToPage(t, cx, cy - ry) },
+        { k: 'b', pos: localToPage(t, cx, cy + ry) },
       ]
-
       return (
         <Fragment key={r.id}>
-          <Ellipse
-            x={cx}
-            y={cy}
-            radiusX={rx}
-            radiusY={ry}
-            fill={fill}
-            stroke={stroke}
-            strokeWidth={strokeWidth}
-            dash={regionDash}
-            listening={interactive}
-            draggable={interactive}
-            onPointerDown={onSelect}
-            onDragStart={onDragStart}
-            onDragEnd={(e) => {
-              e.cancelBubble = true
-              const nx = e.target.x()
-              const ny = e.target.y()
-              const next = translateShape(sh, (nx - cx) / tw, (ny - cy) / th)
-              if (next.kind === 'ellipse') {
-                e.target.x(next.cx * tw)
-                e.target.y(next.cy * th)
-              }
-              updateRegionShape(r.id, next)
-              endGesture()
-            }}
-          />
-          {selected && interactive &&
+          {body}
+          {interactive &&
             handles.map((h) => (
               <Circle
-                key={h.k}
-                x={h.hx}
-                y={h.hy}
+                key={`${r.id}-${h.k}`}
+                x={h.pos.x}
+                y={h.pos.y}
                 radius={handleR}
+                hitRadius={hitR}
+                hitFunc={hitCircle}
                 fill="#ffffff"
                 stroke={stroke}
                 strokeWidth={lw}
-                hitStrokeWidth={12 / pxPerMm}
                 draggable
                 onPointerDown={stopBubble}
                 onDragStart={(e) => {
@@ -273,19 +328,9 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
                 }}
                 onDragMove={(e) => {
                   e.cancelBubble = true
-                  if (h.axis === 'x') {
-                    const px = clamp(e.target.x(), 0, tw)
-                    e.target.x(px)
-                    e.target.y(cy)
-                    const nrx = Math.max(0.5, Math.abs(px - cx))
-                    updateRegionShape(r.id, { kind: 'ellipse', cx: sh.cx, cy: sh.cy, rx: nrx / tw, ry: sh.ry })
-                  } else {
-                    const py = clamp(e.target.y(), 0, th)
-                    e.target.x(cx)
-                    e.target.y(py)
-                    const nry = Math.max(0.5, Math.abs(py - cy))
-                    updateRegionShape(r.id, { kind: 'ellipse', cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: nry / th })
-                  }
+                  const res = resizeEllipseHandlePage(sh, h.k, { x: e.target.x(), y: e.target.y() }, tw, th, t)
+                  e.target.position(res.handlePage)
+                  updateRegionShape(r.id, res.shape)
                 }}
                 onDragEnd={(e) => {
                   e.cancelBubble = true
@@ -297,66 +342,54 @@ export function RasterRegionsLayer({ pxPerMm }: { pxPerMm: number }) {
       )
     }
 
-    // Polygon (lasso)
-    const sh = r.shape
-    const flat: number[] = []
-    for (const pt of sh.points) flat.push(pt.x * tw, pt.y * th)
-    return (
-      <Line
-        key={r.id}
-        points={flat}
-        closed
-        fill={fill}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-        dash={regionDash}
-        listening={interactive}
-        draggable={interactive}
-        onPointerDown={onSelect}
-        onDragStart={onDragStart}
-        onDragEnd={(e) => {
-          e.cancelBubble = true
-          const dx = e.target.x()
-          const dy = e.target.y()
-          e.target.x(0)
-          e.target.y(0)
-          updateRegionShape(r.id, translateShape(sh, dx / tw, dy / th))
-          endGesture()
-        }}
-      />
-    )
+    return <Fragment key={r.id}>{body}</Fragment>
   }
 
   const renderDraft = () => {
     if (!hasDraft || !draft || !drawing) return null
     const stroke = drawing.mode === 'exclude' ? EXCLUDE_STROKE : METHOD_STROKE
     const fill = drawing.mode === 'exclude' ? EXCLUDE_FILL_SEL : METHOD_FILL_SEL
+    let draftShape: RasterRegionShape | null = null
     if (draft.kind === 'rect') {
-      const x = Math.min(draft.a.x, draft.b.x) * tw
-      const y = Math.min(draft.a.y, draft.b.y) * th
-      const w = Math.abs(draft.b.x - draft.a.x) * tw
-      const h = Math.abs(draft.b.y - draft.a.y) * th
-      return <Rect x={x} y={y} width={w} height={h} fill={fill} stroke={stroke} strokeWidth={lw * 1.4} dash={dash} listening={false} />
+      draftShape = {
+        kind: 'rect',
+        x: Math.min(draft.a.x, draft.b.x),
+        y: Math.min(draft.a.y, draft.b.y),
+        w: Math.abs(draft.b.x - draft.a.x),
+        h: Math.abs(draft.b.y - draft.a.y),
+      }
+    } else if (draft.kind === 'ellipse') {
+      draftShape = {
+        kind: 'ellipse',
+        cx: (draft.a.x + draft.b.x) / 2,
+        cy: (draft.a.y + draft.b.y) / 2,
+        rx: Math.abs(draft.b.x - draft.a.x) / 2,
+        ry: Math.abs(draft.b.y - draft.a.y) / 2,
+      }
+    } else if (draft.pts.length >= 2) {
+      draftShape = { kind: 'polygon', points: draft.pts }
     }
-    if (draft.kind === 'ellipse') {
-      const cx = ((draft.a.x + draft.b.x) / 2) * tw
-      const cy = ((draft.a.y + draft.b.y) / 2) * th
-      const rx = (Math.abs(draft.b.x - draft.a.x) / 2) * tw
-      const ry = (Math.abs(draft.b.y - draft.a.y) / 2) * th
-      return <Ellipse x={cx} y={cy} radiusX={rx} radiusY={ry} fill={fill} stroke={stroke} strokeWidth={lw * 1.4} dash={dash} listening={false} />
-    }
-    if (draft.pts.length >= 2) {
-      const flat: number[] = []
-      for (const pt of draft.pts) flat.push(pt.x * tw, pt.y * th)
-      return <Line points={flat} closed fill={fill} stroke={stroke} strokeWidth={lw * 1.4} dash={dash} listening={false} />
-    }
-    return null
+    if (!draftShape) return null
+    const pts = regionOutlinePagePoints(draftShape, tw, th, t)
+    return (
+      <Line
+        points={pts}
+        closed
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={2}
+        strokeScaleEnabled={false}
+        dash={[5, 3.5]}
+        lineJoin="round"
+        listening={false}
+      />
+    )
   }
 
   return (
-    <Group x={t.x} y={t.y} rotation={t.rotation} scaleX={t.scaleX} scaleY={t.scaleY}>
+    <>
       {regions.map(renderRegion)}
       {renderDraft()}
-    </Group>
+    </>
   )
 }
