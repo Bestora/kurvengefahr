@@ -13,9 +13,18 @@
 // the cache and bump the document, so lines appear on the canvas as they're synthesized.
 import { create } from 'zustand'
 import type { DocElement, Geometry } from './types'
-import { getCached, geometryHash, markGenerated, isAsyncType, isAutoRegenerate, getProvisionalExtent } from '../elements/registry'
+import {
+  getCached,
+  geometryHash,
+  markGenerated,
+  isAsyncType,
+  isAutoRegenerate,
+  usesPenWidth,
+  getProvisionalExtent,
+} from '../elements/registry'
 import { unflatten } from './wasm/serde'
 import { useDoc } from '../store/document'
+import { penWidthMm } from '../canvas/penWidth'
 
 export type GenPhase = 'loading-model' | 'generating' | 'error'
 export interface GenStatus {
@@ -51,15 +60,27 @@ export const useGeneration = create<GenStore>((set) => ({
 const setStatus = (id: string, s: GenStatus) => useGeneration.getState()._set(id, s)
 const clearStatus = (id: string) => useGeneration.getState()._clear(id)
 
+function effectivePenWidth(type: string, params: unknown, pen?: number): number | undefined {
+  if (!usesPenWidth(type, params)) return undefined
+  const pens = useDoc.getState().profile.pens
+  return penWidthMm(pens.find((p) => p.id === pen))
+}
+
+function elementGenHash(type: string, params: unknown, pen?: number): string {
+  const base = geometryHash(type, params)
+  const pw = effectivePenWidth(type, params, pen)
+  return pw !== undefined ? `${base}|pw:${pw}` : base
+}
+
 /** True if the element's displayed geometry is stale relative to its current params (edited since
  *  the last generation). Only **async** (worker-backed) types can be dirty — sync types
  *  (shapes) re-tessellate on render via `generateLocal`, so their cache is never behind their
  *  params (and the toolbar/inspector must not offer a no-op "Regenerate" for them). A
  *  never-generated element is not "dirty" — it auto-generates. */
-export function isElementDirty(id: string, type: string, params: unknown): boolean {
+export function isElementDirty(id: string, type: string, params: unknown, pen?: number): boolean {
   if (!isAsyncType(type)) return false
   const cached = getCached(id)
-  return !!cached && cached.hash !== geometryHash(type, params)
+  return !!cached && cached.hash !== elementGenHash(type, params, pen)
 }
 
 /** Stale AND the user must act: a dirty element that does NOT auto-regenerate. Drives the manual
@@ -155,7 +176,7 @@ function scheduleAutoRegen(id: string): void {
     setTimeout(() => {
       autoTimers.delete(id)
       const el = useDoc.getState().elements.find((e) => e.id === id)
-      if (el && isElementDirty(el.id, el.type, el.params)) postGenerate(el)
+      if (el && isElementDirty(el.id, el.type, el.params, el.pen)) postGenerate(el)
     }, AUTO_REGEN_DEBOUNCE_MS),
   )
 }
@@ -254,14 +275,16 @@ function handleMessage(msg: WorkerOut) {
 
 function postGenerate(el: DocElement) {
   const worker = workerFor(el.type)
-  const hash = geometryHash(el.type, el.params)
+  const pw = effectivePenWidth(el.type, el.params, el.pen)
+  const hash = elementGenHash(el.type, el.params, el.pen)
+  const params = pw !== undefined ? { ...(el.params as Record<string, unknown>), penWidthMm: pw } : el.params
   const prev = inflight.get(el.id)
   if (prev) worker.postMessage({ type: 'cancel', jobId: prev.jobId })
   const jobId = ++jobSeq
   inflight.set(el.id, { jobId, hash, type: el.type, extent: getProvisionalExtent(el.type, el.params) })
   failed.delete(el.id)
   setStatus(el.id, { phase: 'generating', done: 0, total: 0 })
-  worker.postMessage({ type: 'generate', jobId, elementId: el.id, hash, params: el.params })
+  worker.postMessage({ type: 'generate', jobId, elementId: el.id, hash, params })
 }
 
 function cleanup(id: string) {
@@ -288,7 +311,7 @@ export function syncGeneration(elements: DocElement[]): void {
     // Never generated and not already running → initial generation.
     if (!getCached(el.id) && !inflight.has(el.id) && !failed.has(el.id)) {
       postGenerate(el)
-    } else if (isAutoRegenerate(el.type, el.params) && isElementDirty(el.id, el.type, el.params)) {
+    } else if (isAutoRegenerate(el.type, el.params) && isElementDirty(el.id, el.type, el.params, el.pen)) {
       // Live type with edited params → debounced re-trace (coalesces a burst of edits into one run).
       scheduleAutoRegen(el.id)
     }
@@ -311,6 +334,6 @@ export function regenerate(id: string): void {
 /** Regenerate every dirty (or failed) async element. */
 export function regenerateAll(): void {
   for (const el of useDoc.getState().elements) {
-    if (isAsyncType(el.type) && (isElementDirty(el.id, el.type, el.params) || failed.has(el.id))) postGenerate(el)
+    if (isAsyncType(el.type) && (isElementDirty(el.id, el.type, el.params, el.pen) || failed.has(el.id))) postGenerate(el)
   }
 }

@@ -43,7 +43,7 @@ fn bbox(rings: &[Vec<P>]) -> (f32, f32, f32, f32) {
 /// Rotate the rings so the lines become horizontal, gather every ring's edge crossings on each
 /// scanline, sort, and emit alternating in/out pairs (even-odd → holes fall out for free), then
 /// rotate the segments back.
-fn lines(rings: &[Vec<P>], spacing: f32, angle_deg: f32, out: &mut Vec<Stroke>) {
+pub(crate) fn lines(rings: &[Vec<P>], spacing: f32, angle_deg: f32, out: &mut Vec<Stroke>) {
     if rings.iter().all(|r| r.len() < 3) || spacing <= 1e-3 {
         return;
     }

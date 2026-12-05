@@ -42,8 +42,9 @@ import { sanitizeEffects } from '../../effects/registry'
 // them.
 // v11: the `hpgl` machine kind (library v4 likewise). No migration (additive kind); the bump fences
 // off older apps that coerce an hpgl profile to prusa.
-// v12: per-pen stroke `width` in mm (library v5 likewise). Additive field, backfilled to 0.4 mm by
-// `sanitizePen`; the bump fences off older apps that would silently drop custom pen widths.
+// v12: per-pen stroke `width` in mm (library v5 likewise) and the `outlinefill` raster method
+// (`fillPattern`, `fillOverlap`). Additive fields backfilled by sanitizers; the bump fences off
+// older apps that would silently drop custom pen widths or fall back on `outlinefill`.
 export const CURRENT_DOC_SCHEMA = 12
 export const CURRENT_LIBRARY_SCHEMA = 5
 export const CURRENT_TOOLS_SCHEMA = 1

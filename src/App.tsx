@@ -85,9 +85,10 @@ function useSystemClipboard() {
  *  viewer (ui/ShareViewer.tsx), which renders the same document store without the editor shell. */
 export function useGenerationManager() {
   const elements = useDoc((s) => s.elements)
+  const pens = useDoc((s) => s.profile.pens)
   useEffect(() => {
     syncGeneration(elements)
-  }, [elements])
+  }, [elements, pens])
 }
 
 export function App() {

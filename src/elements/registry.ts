@@ -56,6 +56,10 @@ interface ElementType {
    *  "show source image" toggle. Excluded from the geometry hash so flipping them never marks the
    *  element dirty or triggers a regenerate. */
   viewParams?: string[]
+  /** Async types only: true when the element's generated geometry depends on its assigned pen's
+   *  configured stroke width (so pen-width changes or switching to a differently-sized pen trigger
+   *  regeneration and pass `penWidthMm` to the worker). Absent / false = pen width is display-only. */
+  usesPenWidth?: (params: any) => boolean
   /** Name for a stroke sub-part tag (`Stroke.part`, nonzero) this type's generator emits - the layer
    *  label inside the element on vector export (tonal hatching: "Band 2 (90°)"). Types that never
    *  tag parts omit it; an unnamed tag falls back to "Part N". */
@@ -117,6 +121,11 @@ export function isContainer(type: string): boolean {
  *  "Regenerate". Params-dependent so a type can be live in a cheap mode and manual in a heavy one. */
 export function isAutoRegenerate(type: string, params: unknown): boolean {
   return !!types.get(type)?.autoRegenerate?.(params)
+}
+
+/** Whether this element's generated geometry depends on its pen's configured stroke width. */
+export function usesPenWidth(type: string, params: unknown): boolean {
+  return !!types.get(type)?.usesPenWidth?.(params)
 }
 
 /** The local-mm box geometry is fit into for these params (for provisional rescale of stale ink

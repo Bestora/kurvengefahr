@@ -10,6 +10,7 @@
 //!
 //! Methods, by flavour:
 //! - **contours** — threshold + trace ink/paper boundary (faithful, line-art).
+//! - **outlinefill** — pen-width-respecting outline + selectable interior fill (concentric / spiral / lines).
 //! - **contourmap** — topographic iso-tone lines (marching squares at N levels).
 //! - **hatch** — engraving-style tonal cross-hatch (darker tones accrue more passes).
 //! - **pressurehatch** — one even hatch; tone rides on per-point pen pressure (darker = harder).
@@ -23,6 +24,7 @@ mod centerline;
 mod contourmap;
 mod contours;
 mod flow;
+mod outline_fill;
 mod scanlines;
 mod spiral;
 mod tone;
@@ -50,6 +52,7 @@ pub fn vectorize(rgba: &[u8], width: u32, height: u32, params: &str) -> Vec<Stro
     }
     let grid = Grid::build(rgba, w, h, p.target_w_mm, p.target_h_mm, p.invert);
     match p.method.as_str() {
+        "outlinefill" => outline_fill::outline_fill(&grid, &p),
         "centerline" => centerline::centerline(&grid, &p),
         "contourmap" => contourmap::contourmap(&grid, &p),
         "hatch" => tone::hatch(&grid, &p),
@@ -110,6 +113,14 @@ pub struct Params {
     pub detail: f32,
     /// Flow streamline max length (steps).
     pub flow_steps: u32,
+
+    // outlinefill — pen-width-aware outline + interior fill
+    /// Interior fill pattern ("concentric" | "spiral" | "lines").
+    pub fill_pattern: String,
+    /// Overlap between adjacent fill lines as a fraction of pen width (0..0.95).
+    pub fill_overlap: f32,
+    /// Active pen stroke width in mm (supplied by the caller from the machine profile).
+    pub pen_width_mm: f32,
 }
 
 impl Default for Params {
@@ -131,6 +142,9 @@ impl Default for Params {
             pressure_contrast: 1.0,
             detail: 0.5,
             flow_steps: 80,
+            fill_pattern: "concentric".into(),
+            fill_overlap: 0.15,
+            pen_width_mm: 0.4,
         }
     }
 }
@@ -297,6 +311,7 @@ mod tests {
     fn every_method_produces_in_bounds_strokes() {
         for method in [
             "contours",
+            "outlinefill",
             "contourmap",
             "hatch",
             "pressurehatch",

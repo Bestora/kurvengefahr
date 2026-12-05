@@ -66,10 +66,15 @@ on canvas bakes into the pattern's box, so it regenerates crisp at the new size.
 Import a photo or drawing (file import, or just paste an image) and restyle it as strokes. A PDF
 imports its first page as an image at the page's real size, placed at the page's top-left corner,
 so a print sheet lands on top of its cut template. Like any image it plots, so delete it before
-the real job. One image, ten renderings, switchable live:
+the real job. One image, eleven renderings, switchable live:
 
 - **Outlines** - faithful contour tracing of dark regions, with threshold, smoothing, and
   despeckle controls.
+- **Outline & fill** - traces dark regions, insets the perimeter by half the assigned pen's stroke
+  width so ink stays inside the shape boundary, and fills the interior with a selectable pattern
+  (concentric rings, concentric inward spiral, or straight lines at a chosen angle) at a
+  configurable line overlap, with tight-corner touch-ups. Changing the pen's stroke width updates
+  the fill automatically.
 - **Centerline** - skeleton tracing for line art: one stroke down the middle of each line.
 - **Topographic** - iso-tone contour lines, like a terrain map of the image's darkness.
 - **Hatch** - engraving-style tonal cross-hatch, darker areas gaining crossing layers.

@@ -10,7 +10,14 @@ import { pressureEnabled } from '../../core/types'
 import type { HandwritingParams } from '../../elements/handwriting'
 import type { LogoParams } from '../../elements/logo'
 import { analyzeLogo, type LogoParamDecl } from '../../elements/logo/analysis'
-import { SEEDED_METHODS, type RasterParams, type RasterMethod } from '../../elements/raster'
+import {
+  OUTLINE_FILL_PATTERNS,
+  SEEDED_METHODS,
+  type OutlineFillPattern,
+  type RasterParams,
+  type RasterMethod,
+} from '../../elements/raster'
+import { penWidthMm } from '../../canvas/penWidth'
 import type { ModelParams, ModelProjection } from '../../elements/model'
 import {
   HERSHEY_FONTS,
@@ -289,6 +296,7 @@ export function TextInspector({ id, params }: { id: string; params: TextParams }
 /** Human label for each stylization method (drives the picker). */
 const METHOD_LABELS: Record<RasterMethod, string> = {
   contours: 'Outline tracing',
+  outlinefill: 'Outline & fill',
   centerline: 'Centreline (line art)',
   contourmap: 'Topographic lines',
   hatch: 'Tonal hatching',
@@ -307,6 +315,13 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
   const m = params.method
   const seeded = SEEDED_METHODS.has(m)
   const pressureOn = useDoc((s) => pressureEnabled(s.profile))
+  const activePenWidth = useDoc((s) => {
+    const el = s.elements.find((e) => e.id === id)
+    return penWidthMm(s.profile.pens.find((p) => p.id === el?.pen))
+  })
+  const fillPatternDef =
+    OUTLINE_FILL_PATTERNS.find((p) => p.id === params.fillPattern) ?? OUTLINE_FILL_PATTERNS[0]
+  const fillStepMm = Number((activePenWidth * (1 - params.fillOverlap)).toFixed(2))
 
   return (
     <>
@@ -328,7 +343,50 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
       </Field>
 
       {/* --- per-method controls --- */}
-      {(m === 'contours' || m === 'centerline') && (
+      {m === 'outlinefill' && (
+        <>
+          <Field label="Fill pattern" title="How the interior of each traced shape is filled (spaced from the pen's stroke width).">
+            <select
+              className={controlClass}
+              value={fillPatternDef.id}
+              onChange={(e) => up({ fillPattern: e.target.value as OutlineFillPattern })}
+            >
+              {OUTLINE_FILL_PATTERNS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <SliderNum
+            label="Overlap (%)"
+            min={0}
+            max={90}
+            step={5}
+            int
+            hardMax
+            value={Math.round(params.fillOverlap * 100)}
+            title="Percentage of the pen width overlapped between adjacent fill lines. 0% = edge-to-edge; higher = denser overdraw."
+            onChange={(v) => up({ fillOverlap: v / 100 })}
+          />
+          <p className="-mt-1 mb-2 text-2xs tabular-nums text-faint">
+            Pen {Number(activePenWidth.toFixed(2))} mm · step {fillStepMm} mm
+          </p>
+          {fillPatternDef.hasAngle && (
+            <SliderNum
+              label="Angle (°)"
+              min={0}
+              max={180}
+              step={5}
+              hardMax
+              value={params.angle}
+              title="Direction of the fill lines."
+              onChange={(v) => up({ angle: v })}
+            />
+          )}
+        </>
+      )}
+      {(m === 'contours' || m === 'outlinefill' || m === 'centerline') && (
         <>
           <SliderNum label="Threshold" min={0} max={255} step={1} value={params.threshold} hardMax int
             title="Luma cutoff: pixels darker than this become ink. Lower = less ink, higher = more."
@@ -340,7 +398,7 @@ export function RasterInspector({ id, params }: { id: string; params: RasterPara
             onChange={(v) => up({ simplifyTol: v })} />
         </>
       )}
-      {m === 'contours' && (
+      {(m === 'contours' || m === 'outlinefill') && (
         <SliderNum label="Despeckle (px²)" min={0} max={100} step={1} value={params.minArea} int
           title="Drop traced contours smaller than this many pixels² (removes specks)."
           onChange={(v) => up({ minArea: v })} />

@@ -14,6 +14,7 @@ import { registerElement } from '../registry'
 /** Stylization method. Each maps to a Rust routine in `crate/src/raster/`. */
 export type RasterMethod =
   | 'contours' // faithful outline tracing
+  | 'outlinefill' // pen-width-respecting outline + selectable interior fill
   | 'centerline' // skeleton/centreline tracing for line art (one stroke per line)
   | 'contourmap' // topographic iso-tone lines
   | 'hatch' // engraving-style tonal cross-hatch
@@ -23,6 +24,24 @@ export type RasterMethod =
   | 'voronoi' // Voronoi mosaic of a density-weighted point cloud (small cells where dark)
   | 'flowfield' // streamlines flowing along the image's edges
   | 'spiral' // one radially-modulated Archimedean spiral
+
+/** Fill pattern for the `outlinefill` method. Add new patterns to `OUTLINE_FILL_PATTERNS` below
+ *  and to `FillPattern` in `crate/src/raster/outline_fill.rs`. */
+export type OutlineFillPattern = 'concentric' | 'spiral' | 'lines'
+
+export interface OutlineFillPatternDef {
+  id: OutlineFillPattern
+  label: string
+  /** Whether this pattern takes a fill direction angle (drives the inspector's Angle control). */
+  hasAngle?: boolean
+}
+
+/** Registry of selectable fill patterns for `outlinefill` (order = dropdown order). */
+export const OUTLINE_FILL_PATTERNS: readonly OutlineFillPatternDef[] = [
+  { id: 'concentric', label: 'Concentric' },
+  { id: 'spiral', label: 'Concentric spiral' },
+  { id: 'lines', label: 'Straight lines', hasAngle: true },
+]
 
 /** Methods that use a random seed (so the inspector offers a re-roll). */
 export const SEEDED_METHODS: ReadonlySet<RasterMethod> = new Set(['tsp', 'voronoi', 'flowfield'])
@@ -71,6 +90,12 @@ export interface RasterParams {
   /** Flow streamline max length (integration steps). */
   flowSteps: number
 
+  // --- outlinefill ---
+  /** Interior fill pattern for `outlinefill` (driven by `OUTLINE_FILL_PATTERNS`). */
+  fillPattern: OutlineFillPattern
+  /** Overlap between adjacent fill lines as a fraction of the pen width (0..0.95). */
+  fillOverlap: number
+
   /** Display-only: draw the faint source image under the traced strokes. Not a geometry input
    *  (see registry `viewParams`), so toggling it never re-traces. */
   showUnderlay: boolean
@@ -91,10 +116,12 @@ registerElement('raster', {
   // Every method re-traces live (debounced) as params change — they're all fast enough off-thread,
   // so there's no manual "Regenerate" for raster (unlike handwriting's slow model run).
   autoRegenerate: () => true,
+  usesPenWidth: (p: RasterParams) => p.method === 'outlinefill',
   // Tonal hatching tags each tone band (mirrors the band angle formula in crate/src/raster/tone.rs);
-  // the contour map tags each iso level.
+  // the contour map tags each iso level; outlinefill splits Outline (1) and Fill (2).
   partLabel: (p: RasterParams, part) => {
     if (p.method === 'contourmap') return `Level ${part}`
+    if (p.method === 'outlinefill') return part === 1 ? 'Outline' : 'Fill'
     if (p.method !== 'hatch') return `Part ${part}`
     const angle = (((p.angle + ((part - 1) * 180) / p.levels) % 180) + 180) % 180
     return `Band ${part} (${Math.round(angle * 10) / 10}°)`
@@ -109,9 +136,10 @@ registerElement('raster', {
 const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const VALID_METHODS: ReadonlySet<string> = new Set([
-  'contours', 'centerline', 'contourmap', 'hatch', 'pressurehatch', 'scanlines', 'tsp', 'voronoi',
-  'flowfield', 'spiral',
+  'contours', 'outlinefill', 'centerline', 'contourmap', 'hatch', 'pressurehatch', 'scanlines',
+  'tsp', 'voronoi', 'flowfield', 'spiral',
 ])
+const VALID_FILL_PATTERNS: ReadonlySet<string> = new Set(OUTLINE_FILL_PATTERNS.map((p) => p.id))
 
 /** Coerce arbitrary (persisted/imported, possibly older or malformed) params into a valid
  *  `RasterParams`. Keeps the element even if `imageId` is missing (it renders as a placeholder; the
@@ -139,6 +167,8 @@ export function sanitizeRasterParams(raw: unknown): RasterParams {
     pressureContrast: clamp(num(p.pressureContrast, d.pressureContrast), 0, 4),
     detail: clamp(num(p.detail, d.detail), 0, 1),
     flowSteps: clamp(Math.floor(num(p.flowSteps, d.flowSteps)), 4, 4000),
+    fillPattern: VALID_FILL_PATTERNS.has(p.fillPattern) ? p.fillPattern : d.fillPattern,
+    fillOverlap: clamp(num(p.fillOverlap, d.fillOverlap), 0, 0.95),
     showUnderlay: typeof p.showUnderlay === 'boolean' ? p.showUnderlay : d.showUnderlay,
   }
 }
@@ -170,6 +200,8 @@ export function defaultRasterParams(
     pressureContrast: 1,
     detail: 0.5,
     flowSteps: 80,
+    fillPattern: 'concentric',
+    fillOverlap: 0.15,
     showUnderlay: true,
   }
 }
