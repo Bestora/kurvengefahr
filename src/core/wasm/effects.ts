@@ -19,6 +19,7 @@ export function applyEffectsWasm(geom: Geometry, effects: EffectSpec[]): Geometr
     flat.reversible,
     flat.group,
     flat.part,
+    flat.passes,
     JSON.stringify(effects),
   )
   const out = unflatten({
@@ -29,6 +30,7 @@ export function applyEffectsWasm(geom: Geometry, effects: EffectSpec[]): Geometr
     reversible: res.reversible,
     group: res.group,
     part: res.part,
+    passes: res.passes,
   })
   res.free()
   return out

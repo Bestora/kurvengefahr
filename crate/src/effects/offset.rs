@@ -74,6 +74,7 @@ pub fn apply(strokes: &[Stroke], spec: &EffectSpec) -> Vec<Stroke> {
                     reversible: src.reversible,
                     group: src.group,
                     part: src.part,
+                    passes: src.passes,
                 });
             }
         }
@@ -101,6 +102,7 @@ mod tests {
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         }
     }
 
@@ -194,6 +196,7 @@ mod tests {
             reversible: false,
             group: 7,
             part: 0,
+            passes: 1,
         }
     }
 
@@ -237,6 +240,7 @@ mod tests {
             reversible: false,
             group: 7,
             part: 0,
+            passes: 1,
         };
         let out = apply(&[segment, square(0)], &spec(3.0));
         assert_eq!(out.len(), 2);

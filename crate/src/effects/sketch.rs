@@ -41,6 +41,7 @@ pub fn apply(strokes: &[Stroke], s: &EffectSpec) -> Vec<Stroke> {
                 reversible: stroke.reversible,
                 group: stroke.group,
                 part: stroke.part,
+                passes: stroke.passes,
             });
         }
     }

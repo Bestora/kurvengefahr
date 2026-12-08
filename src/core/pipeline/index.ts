@@ -18,7 +18,7 @@ import type { Affine } from '../wasm/registration'
 import { planGrblTape, type GrblTape } from './grblTape'
 import { plotStartInPage } from './toMachine'
 import { clipToRegion, drawableRegion } from './clip'
-import { elementLocalGeometry, effectedLocal } from './clipGeometry'
+import { applyPasses, elementLocalGeometry, effectedLocal } from './clipGeometry'
 import { applyDash } from './dash'
 
 /** Build page-space geometry for the whole document (generate + effect + place).
@@ -79,7 +79,7 @@ export function buildPageGeometryByElement(elements: DocElement[]): ElementGeome
     // Stamp the element's pressure onto its points here (page space), alongside pen below. Effects run
     // in local space (inside effectedLocal), before place — so the canvas shows exactly what plots.
     const elPressure = isMultiPen(el.type) ? undefined : el.pressure
-    const styled = applyDash(place(effectedLocal(el), el.transform, elPressure), el)
+    const styled = applyPasses(applyDash(place(effectedLocal(el), el.transform, elPressure), el), el)
     const stamp = isMultiPen(el.type) ? (s: (typeof styled)[number]) => s.pen : () => el.pen
     if (isElementLocked(el.type, el.params)) {
       // One locked chain per pen (Map keeps insertion order, so in-pen drawing order is kept).
@@ -137,6 +137,46 @@ export async function runPipeline(
   return runPipelineGeometry(buildPlottableGeometry(elements, profile), profile, fiducial, map)
 }
 
+/** Expand per-stroke pass counts into full passes per pen, preserving pen group order so multi-pen
+ *  jobs need no extra pen swaps. Within each pen, pass `k` (0-based) plots every stroke whose
+ *  `passes > k` in its optimized order. Strokes without `passes > 1` pass through untouched. */
+export function expandPassesPerPen(geom: Geometry): Geometry {
+  if (geom.length === 0 || !geom.some((s) => (s.passes ?? 1) > 1)) return geom
+  const byPen = new Map<number, Geometry>()
+  for (const s of geom) {
+    let arr = byPen.get(s.pen)
+    if (!arr) byPen.set(s.pen, (arr = []))
+    arr.push(s)
+  }
+  const out: Geometry = []
+  for (const strokes of byPen.values()) {
+    let maxPasses = 1
+    for (const s of strokes) {
+      const p = Math.max(1, Math.floor(s.passes ?? 1))
+      if (p > maxPasses) maxPasses = p
+    }
+    for (let pass = 0; pass < maxPasses; pass++) {
+      for (const s of strokes) {
+        if (Math.max(1, Math.floor(s.passes ?? 1)) > pass) out.push(s)
+      }
+    }
+  }
+  return out
+}
+
+/** Optimize stroke order and expand per-stroke multi-pass repeats per pen. Shared by
+ *  `runPipelineGeometry` and the canvas Preview so preview toolpaths, travel/ETA, and machine
+ *  output always agree. */
+export async function planGeometry(
+  plottable: Geometry,
+  profile: MachineProfile,
+  fiducial?: Fiducial | null,
+): Promise<Geometry> {
+  const penOrder = profile.pens.map((p) => p.id)
+  const optimized = await optimizeGeometry(plottable, plotStartInPage(profile, fiducial), penOrder)
+  return expandPassesPerPen(optimized)
+}
+
 /** `runPipeline` from the optimize stage on, for geometry that is already plottable (page mm,
  *  clipped) — e.g. a hand-built test cut. */
 export async function runPipelineGeometry(
@@ -145,8 +185,7 @@ export async function runPipelineGeometry(
   fiducial?: Fiducial | null,
   map?: Affine | null,
 ): Promise<PipelineOutput> {
-  const penOrder = profile.pens.map((p) => p.id)
-  const optimized = await optimizeGeometry(plottable, plotStartInPage(profile, fiducial), penOrder)
+  const optimized = await planGeometry(plottable, profile, fiducial)
   if (profile.kind === 'axidraw') {
     return { kind: 'axidraw', plan: await planAxidraw(optimized, profile, fiducial), optimized }
   }

@@ -51,5 +51,6 @@ pub fn spiral(grid: &Grid, p: &Params) -> Vec<Stroke> {
         reversible: false,
         group: 0,
         part: 0,
+        passes: 1,
     }]
 }

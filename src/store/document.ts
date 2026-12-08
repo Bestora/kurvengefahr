@@ -375,6 +375,8 @@ interface DocStore {
   toggleHidden: (id: string) => void
   /** Set an element's pen pressure (0..1). Not a param — invalidates only Place/Emit. */
   setPressure: (id: string, pressure: number) => void
+  /** Set an element's plot pass count (integer ≥ 1; 1 clears the optional field). Re-place/re-emit only. */
+  setPasses: (id: string, passes: number) => void
   /** Set (or clear, with []) an element's non-destructive effect stack. Not a param — invalidates
    *  only re-effect/re-place (the source stays editable), never a regenerate. */
   setEffects: (id: string, effects: EffectSpec[]) => void
@@ -382,6 +384,8 @@ interface DocStore {
   setPenSelected: (pen: PenId) => void
   /** Set the pen pressure (0..1) on every selected element. */
   setPressureSelected: (pressure: number) => void
+  /** Set the plot pass count (integer ≥ 1) on every selected non-raster, non-container element. */
+  setPassesSelected: (passes: number) => void
   /** Place / move / clear the document fiducial (page-space mm). Re-emit only (no geometry). */
   setFiducial: (pt: Fiducial | null) => void
   /** Patch the machine profile. Invalidates only Emit. */
@@ -1029,6 +1033,16 @@ export const useDoc = create<DocStore>((set, get) => ({
       return { elements: state.elements.map((e) => (e.id === id ? { ...e, pressure: p } : e)) }
     }),
 
+  setPasses: (id, passes) =>
+    set((state) => {
+      const n = Math.max(1, Math.round(passes))
+      return {
+        elements: state.elements.map((e) =>
+          e.id === id ? (n > 1 ? { ...e, passes: n } : (({ passes: _drop, ...rest }) => rest)(e)) : e,
+        ),
+      }
+    }),
+
   setEffects: (id, effects) =>
     set((state) => ({
       elements: state.elements.map((e) =>
@@ -1047,6 +1061,18 @@ export const useDoc = create<DocStore>((set, get) => ({
       const sel = new Set(state.selectedIds)
       const p = Math.min(1, Math.max(0, pressure))
       return { elements: state.elements.map((e) => (sel.has(e.id) ? { ...e, pressure: p } : e)) }
+    }),
+
+  setPassesSelected: (passes) =>
+    set((state) => {
+      const sel = new Set(state.selectedIds)
+      const n = Math.max(1, Math.round(passes))
+      return {
+        elements: state.elements.map((e) => {
+          if (!sel.has(e.id) || e.type === 'raster' || isContainer(e.type)) return e
+          return n > 1 ? { ...e, passes: n } : (({ passes: _drop, ...rest }) => rest)(e)
+        }),
+      }
     }),
 
   setFiducial: (pt) => set({ fiducial: pt }),

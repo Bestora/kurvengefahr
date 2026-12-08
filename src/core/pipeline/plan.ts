@@ -44,6 +44,7 @@ export async function planAxidraw(
     flat.reversible,
     flat.group,
     flat.part,
+    flat.passes,
     JSON.stringify(params),
   )
   // Copy the arrays out before freeing the Rust-owned struct.

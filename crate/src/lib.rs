@@ -115,6 +115,10 @@ impl WordResult {
     pub fn part(&self) -> Vec<u16> {
         self.geom.part()
     }
+    #[wasm_bindgen(getter)]
+    pub fn passes(&self) -> Vec<u16> {
+        self.geom.passes()
+    }
     /// Advance width in mm (used by the worker to lay words out left→right and wrap).
     #[wasm_bindgen(getter)]
     pub fn width(&self) -> f32 {
@@ -209,6 +213,7 @@ pub fn tessellate_path(
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         }));
     }
     GeometryBuffers::from_strokes(&strokes)
@@ -262,6 +267,10 @@ impl LogoRunResult {
     #[wasm_bindgen(getter)]
     pub fn part(&self) -> Vec<u16> {
         self.geom.part()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn passes(&self) -> Vec<u16> {
+        self.geom.passes()
     }
     #[wasm_bindgen(getter)]
     pub fn x(&self) -> f32 {
@@ -550,9 +559,10 @@ pub fn apply_effects(
     reversible: &[u8],
     group: &[u32],
     part: &[u16],
+    passes: &[u16],
     params_json: &str,
 ) -> GeometryBuffers {
-    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part);
+    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part, passes);
     GeometryBuffers::from_strokes(&effects::apply(&strokes, params_json))
 }
 
@@ -568,12 +578,13 @@ pub fn clip(
     reversible: &[u8],
     group: &[u32],
     part: &[u16],
+    passes: &[u16],
     x0: f32,
     y0: f32,
     x1: f32,
     y1: f32,
 ) -> GeometryBuffers {
-    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part);
+    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part, passes);
     let rect = Rect { x0, y0, x1, y1 };
     GeometryBuffers::from_strokes(&clip::clip(&strokes, &rect))
 }
@@ -591,10 +602,11 @@ pub fn clip_polygon(
     reversible: &[u8],
     group: &[u32],
     part: &[u16],
+    passes: &[u16],
     ring_xy: &[f32],
     ring_starts: &[u32],
 ) -> GeometryBuffers {
-    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part);
+    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part, passes);
     let rings = poly::parse_polys(ring_xy, ring_starts);
     GeometryBuffers::from_strokes(&clip::clip_to_polygon(&strokes, &rings))
 }
@@ -615,11 +627,12 @@ pub fn optimize(
     reversible: &[u8],
     group: &[u32],
     part: &[u16],
+    passes: &[u16],
     start_x: f32,
     start_y: f32,
     pen_order: &[u16],
 ) -> GeometryBuffers {
-    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part);
+    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part, passes);
     // Cleanup first (dedupe / chain / collinear on free strokes), then order to minimise travel.
     let strokes = cleanup::cleanup(&strokes);
     GeometryBuffers::from_strokes(&order_greedy(&strokes, start_x, start_y, pen_order))
@@ -639,9 +652,10 @@ pub fn plan_axidraw(
     reversible: &[u8],
     group: &[u32],
     part: &[u16],
+    passes: &[u16],
     params: &str,
 ) -> plan::PlanBuffers {
-    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part);
+    let strokes = decode(xy, pressure, offsets, pen, reversible, group, part, passes);
     plan::plan_from_json(&strokes, params)
 }
 
@@ -710,6 +724,7 @@ fn rotate_closed(s: &Stroke, start: usize) -> Stroke {
         reversible: s.reversible,
         group: s.group,
         part: s.part,
+        passes: s.passes,
     }
 }
 
@@ -777,6 +792,7 @@ fn clone_stroke(s: &Stroke, reverse: bool) -> Stroke {
         reversible: s.reversible,
         group: s.group,
         part: s.part,
+        passes: s.passes,
     }
 }
 
@@ -976,6 +992,7 @@ mod optimize_tests {
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         }
     }
 

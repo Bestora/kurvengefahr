@@ -33,6 +33,7 @@ pub fn place_word(ink: &LineInk, font_size_mm: f32, slant_deg: f32) -> Vec<Strok
                 reversible: true,
                 group: 0,
                 part: 0,
+                passes: 1,
             }
         })
         .collect()

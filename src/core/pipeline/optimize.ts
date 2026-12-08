@@ -24,6 +24,7 @@ export async function optimizeGeometry(
     flat.reversible,
     flat.group,
     flat.part,
+    flat.passes,
     start.x,
     start.y,
     Uint16Array.from(penOrder),
@@ -37,6 +38,7 @@ export async function optimizeGeometry(
     reversible: result.reversible,
     group: result.group,
     part: result.part,
+    passes: result.passes,
   })
   result.free()
   return out

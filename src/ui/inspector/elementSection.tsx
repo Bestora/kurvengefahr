@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { useDoc, type AlignEdge } from '../../store/document'
 import { useUI } from '../../store/ui'
-import { isMultiPen } from '../../elements/registry'
+import { isContainer, isMultiPen } from '../../elements/registry'
 import { drawableRegion } from '../../core/pipeline/clip'
 import { pressureEnabled } from '../../core/types'
 import type { HandwritingParams } from '../../elements/handwriting'
@@ -53,6 +53,7 @@ function MultiSelectSection({ count }: { count: number }) {
   const duplicateSelected = useDoc((s) => s.duplicateSelected)
   const setPenSelected = useDoc((s) => s.setPenSelected)
   const setPressureSelected = useDoc((s) => s.setPressureSelected)
+  const setPassesSelected = useDoc((s) => s.setPassesSelected)
   const pressureOn = useDoc((s) => pressureEnabled(s.profile))
   const booleanSelected = useDoc((s) => s.booleanSelected)
   const setOperandHint = useUI((s) => s.setOperandHint)
@@ -101,6 +102,15 @@ function MultiSelectSection({ count }: { count: number }) {
     if (!sel.length) return null
     const first = sel[0].pressure ?? 1
     return sel.every((e) => (e.pressure ?? 1) === first) ? first : null
+  })
+  // Shared pass count across selected non-raster, non-container elements (null = mixed, undefined = none eligible).
+  const commonPasses = useDoc((s) => {
+    const sel = s.elements.filter(
+      (e) => s.selectedIds.includes(e.id) && e.type !== 'raster' && !isContainer(e.type),
+    )
+    if (!sel.length) return undefined
+    const first = sel[0].passes ?? 1
+    return sel.every((e) => (e.passes ?? 1) === first) ? first : null
   })
   const A = ({ edge, Icon, title }: { edge: AlignEdge; Icon: typeof AlignStartVertical; title: string }) => (
     <IconButton aria-label={title} title={title} onClick={() => align(edge)}>
@@ -187,6 +197,21 @@ function MultiSelectSection({ count }: { count: number }) {
             onChange={(v) => setPressureSelected(v / 100)}
           />
         )}
+        {commonPasses !== undefined && (
+          <Num
+            label="Passes"
+            title={
+              commonPasses === null
+                ? 'Mixed pass counts — enter a value to apply to all selected elements.'
+                : 'Number of full passes to plot for the selected elements (1 = single pass).'
+            }
+            value={commonPasses ?? 1}
+            step={1}
+            min={1}
+            int
+            onChange={(v) => setPassesSelected(v)}
+          />
+        )}
       </div>
       <div className="mt-3 flex gap-2">
         <Button className="flex-1" title={`Duplicate (${MOD_KEY}D)`} onClick={() => duplicateSelected()}>
@@ -237,6 +262,7 @@ export function ElementSection() {
   const setPen = useDoc((s) => s.setPen)
   const setDash = useDoc((s) => s.setDash)
   const setPressure = useDoc((s) => s.setPressure)
+  const setPasses = useDoc((s) => s.setPasses)
   const pressureOn = useDoc((s) => pressureEnabled(s.profile))
   const removeElement = useDoc((s) => s.removeElement)
   const duplicateSelected = useDoc((s) => s.duplicateSelected)
@@ -335,6 +361,31 @@ export function ElementSection() {
                 onChange={(v) => setDash(element.id, { dash: element.dash!.dash, gap: Math.max(0.1, v) })} />
             </>
           )}
+          {element.type !== 'raster' && (
+            <Num
+              label="Passes"
+              title="Number of full passes to plot for this element (1 = single pass)."
+              value={element.passes ?? 1}
+              step={1}
+              min={1}
+              int
+              onChange={(v) => setPasses(element.id, v)}
+            />
+          )}
+        </>
+      )}
+      {isMultiPen(element.type) && !isContainer(element.type) && (
+        <>
+          <SectionTitle>Stroke</SectionTitle>
+          <Num
+            label="Passes"
+            title="Number of full passes to plot for this element (1 = single pass)."
+            value={element.passes ?? 1}
+            step={1}
+            min={1}
+            int
+            onChange={(v) => setPasses(element.id, v)}
+          />
         </>
       )}
 

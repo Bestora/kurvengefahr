@@ -75,6 +75,14 @@ export function effectedLocal(el: DocElement, membersOf: Map<string, DocElement[
 /** The local geometry callers compose/plot/render with — effected. */
 export const elementLocalGeometry = effectedLocal
 
+/** Stamp an element's per-element pass count onto its strokes (skipped for raster elements, whose
+ *  strokes already carry per-method / per-region pass counts from the vectorizer). */
+export function applyPasses(geom: Geometry, el: DocElement): Geometry {
+  if (el.type === 'raster') return geom
+  const n = Math.max(1, Math.round(el.passes ?? 1))
+  return n > 1 ? geom.map((s) => ({ ...s, passes: n })) : geom
+}
+
 /** A group's local geometry: each member placed by its (group-local) transform, the member's pen
  *  stamped on (unless the member is itself multi-pen), recursing for nested containers. No mask —
  *  just the union, ready for `place(…, group.transform)` in the pipeline / on the canvas. */
@@ -83,7 +91,7 @@ export function groupLocalGeometry(group: DocElement, membersOf: Map<string, Doc
   for (const child of membersOf.get(group.id) ?? []) {
     if (child.hidden) continue // hidden member makes no marks
     const childPressure = isMultiPen(child.type) ? undefined : child.pressure
-    const local = applyDash(place(elementLocalGeometry(child, membersOf), child.transform, childPressure), child)
+    const local = applyPasses(applyDash(place(elementLocalGeometry(child, membersOf), child.transform, childPressure), child), child)
     const stamped = isMultiPen(child.type) ? local : local.map((s) => ({ ...s, pen: child.pen }))
     out.push(...stamped)
   }
@@ -106,7 +114,7 @@ export function clipLocalGeometry(clip: DocElement, membersOf: Map<string, DocEl
     if (child.clipRole === 'mask') continue // the mask (found above) clips even when hidden
     if (child.hidden) continue // hidden content member makes no marks
     const childPressure = isMultiPen(child.type) ? undefined : child.pressure
-    const local = applyDash(place(elementLocalGeometry(child, membersOf), child.transform, childPressure), child)
+    const local = applyPasses(applyDash(place(elementLocalGeometry(child, membersOf), child.transform, childPressure), child), child)
     const stamped = isMultiPen(child.type) ? local : local.map((s) => ({ ...s, pen: child.pen }))
     out.push(...clipToPolygon(stamped, rings))
   }

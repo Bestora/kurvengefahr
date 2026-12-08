@@ -166,6 +166,7 @@ describe.runIf(!!DEVICE)('live EBB', () => {
       flat.reversible,
       flat.group,
       flat.part,
+      flat.passes,
       JSON.stringify({
         stepsPerMm: 80,
         drawSpeed: 150,

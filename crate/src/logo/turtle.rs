@@ -246,6 +246,7 @@ impl Turtle {
                 reversible: true,
                 group: 0,
                 part: 0,
+                passes: 1,
             });
         } else {
             self.cur.clear();

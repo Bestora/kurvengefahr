@@ -26,16 +26,20 @@ export function Num({
   label,
   value,
   step = 1,
+  min,
+  int = false,
   onChange,
   title,
 }: {
   label: string
   value: number
   step?: number
+  min?: number
+  int?: boolean
   onChange: (v: number) => void
   title?: string
 }) {
-  const dec = displayDecimals(step)
+  const dec = int ? 0 : displayDecimals(step)
   const [text, setText] = useState(() => display(value, dec))
   const [focused, setFocused] = useState(false)
 
@@ -44,9 +48,18 @@ export function Num({
     if (!focused) setText(display(value, dec))
   }, [value, focused, dec])
 
+  const clampNum = (n: number) => {
+    const v = int ? Math.round(n) : n
+    return min !== undefined ? Math.max(min, v) : v
+  }
+  const commit = (raw: string) => {
+    const n = parseFloat(raw)
+    if (Number.isFinite(n)) onChange(clampNum(n))
+  }
+
   const stepBy = (dir: number) => {
     const base = Number.isFinite(parseFloat(text)) ? parseFloat(text) : value
-    const next = Number(((Number.isFinite(base) ? base : 0) + dir * step).toFixed(6))
+    const next = clampNum(Number(((Number.isFinite(base) ? base : 0) + dir * step).toFixed(6)))
     setText(String(next))
     onChange(next)
   }
@@ -55,15 +68,17 @@ export function Num({
     <Field label={label} title={title}>
       <input
         type="text"
-        inputMode="decimal"
+        inputMode={int ? 'numeric' : 'decimal'}
         className={controlClass}
         value={text}
         onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onBlur={(e) => {
+          setFocused(false)
+          commit(e.target.value)
+        }}
         onChange={(e) => {
           setText(e.target.value)
-          const n = parseFloat(e.target.value)
-          if (Number.isFinite(n)) onChange(n)
+          commit(e.target.value)
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowUp') {

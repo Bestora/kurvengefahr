@@ -150,7 +150,7 @@ async function runJob(job: GenerateMsg) {
       const display = dx !== 0 ? current.map((s) => ({ ...s, points: s.points.map((p) => ({ ...p, x: p.x + dx })) })) : current
       const flat = flatten(placed.concat(display))
       post({ type: 'partial', jobId, elementId, hash, done, total, ...flat }, [
-        flat.xy.buffer, flat.pressure.buffer, flat.offsets.buffer, flat.pen.buffer, flat.reversible.buffer, flat.group.buffer, flat.part.buffer,
+        flat.xy.buffer, flat.pressure.buffer, flat.offsets.buffer, flat.pen.buffer, flat.reversible.buffer, flat.group.buffer, flat.part.buffer, flat.passes.buffer,
       ])
     }
 
@@ -170,7 +170,7 @@ async function runJob(job: GenerateMsg) {
         const width = res.width
         const wordGeom = unflatten({
           xy: res.xy, pressure: res.pressure, offsets: res.offsets,
-          pen: res.pen, reversible: res.reversible, group: res.group, part: res.part,
+          pen: res.pen, reversible: res.reversible, group: res.group, part: res.part, passes: res.passes,
         })
         res.free()
 

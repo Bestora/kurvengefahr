@@ -70,6 +70,7 @@ fn clip_stroke(s: &Stroke, r: &Rect, out: &mut Vec<Stroke>) {
                 reversible: s.reversible,
                 group: s.group,
                 part: s.part,
+                passes: s.passes,
             });
         }
         return;
@@ -116,6 +117,7 @@ fn clip_stroke(s: &Stroke, r: &Rect, out: &mut Vec<Stroke>) {
                 reversible: s.reversible,
                 group: s.group,
                 part: s.part,
+                passes: s.passes,
             });
         }
     }
@@ -153,6 +155,7 @@ fn clip_stroke_poly(s: &Stroke, rings: &[Vec<P>], out: &mut Vec<Stroke>) {
                 reversible: s.reversible,
                 group: s.group,
                 part: s.part,
+                passes: s.passes,
             });
         }
         return;
@@ -165,6 +168,7 @@ fn clip_stroke_poly(s: &Stroke, rings: &[Vec<P>], out: &mut Vec<Stroke>) {
                 reversible: s.reversible,
                 group: s.group,
                 part: s.part,
+                passes: s.passes,
             });
         } else {
             run.clear();
@@ -219,14 +223,15 @@ mod poly_tests {
             reversible: false,
             group: 7,
             part: 0,
+            passes: 3,
         };
         let square: Vec<P> = vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
         let out = clip_to_polygon(&[s], &[square]);
         assert_eq!(out.len(), 1, "one inside span");
         let c = &out[0];
         assert_eq!(
-            (c.pen, c.group, c.reversible),
-            (3, 7, false),
+            (c.pen, c.group, c.reversible, c.passes),
+            (3, 7, false, 3),
             "metadata preserved"
         );
         let (lo, hi) = (c.points[0].x, c.points.last().unwrap().x);
@@ -246,6 +251,7 @@ mod poly_tests {
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         };
         let out = clip_to_polygon(&[s], &[outer, hole]);
         assert_eq!(

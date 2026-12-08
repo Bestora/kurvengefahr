@@ -52,6 +52,7 @@ fn contour_stroke(contour: &[[f32; 2]], src: &Stroke) -> Stroke {
         reversible: src.reversible,
         group: src.group,
         part: src.part,
+        passes: src.passes,
     }
 }
 
@@ -185,6 +186,7 @@ mod tests {
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         }
     }
 
@@ -202,6 +204,7 @@ mod tests {
             reversible: false,
             group: 7,
             part: 0,
+            passes: 1,
         }
     }
 

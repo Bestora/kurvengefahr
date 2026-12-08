@@ -64,6 +64,8 @@ export interface RasterMethodParams {
   invert: boolean
   /** Seed for the randomized methods (tsp/flowfield). */
   seed: number
+  /** Number of plot passes for this method (integer ≥ 1). */
+  passes: number
 
   // --- contours / contourmap / outlinefill ---
   /** Luma threshold 0..255; ink = darker (contours / outlinefill). */
@@ -175,6 +177,7 @@ export function defaultRasterMethodParams(): RasterMethodParams {
     method: 'contours',
     invert: false,
     seed: 1,
+    passes: 1,
     threshold: 128,
     simplifyTol: 0.3,
     minArea: 8,
@@ -196,6 +199,7 @@ function sanitizeMethodParams(p: Record<string, any>, d: RasterMethodParams): Ra
     method: VALID_METHODS.has(p.method) ? p.method : d.method,
     invert: typeof p.invert === 'boolean' ? p.invert : d.invert,
     seed: Math.max(0, Math.floor(num(p.seed, d.seed))),
+    passes: Math.max(1, Math.round(num(p.passes, d.passes))),
     threshold: clamp(num(p.threshold, d.threshold), 0, 255),
     simplifyTol: Math.max(0, num(p.simplifyTol, d.simplifyTol)),
     minArea: Math.max(0, num(p.minArea, d.minArea)),

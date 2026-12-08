@@ -61,9 +61,10 @@ pub fn vectorize(rgba: &[u8], width: u32, height: u32, params: &str) -> Vec<Stro
     run_method(&grid, &p)
 }
 
-/// Dispatch a single tracing method over an already-built (and possibly masked) [`Grid`].
+/// Dispatch a single tracing method over an already-built (and possibly masked) [`Grid`], stamping
+/// the method's configured pass count onto every emitted stroke.
 pub(super) fn run_method(grid: &Grid, p: &Params) -> Vec<Stroke> {
-    match p.method.as_str() {
+    let mut strokes = match p.method.as_str() {
         "none" => vec![],
         "outlinefill" => outline_fill::outline_fill(grid, p),
         "centerline" => centerline::centerline(grid, p),
@@ -77,7 +78,12 @@ pub(super) fn run_method(grid: &Grid, p: &Params) -> Vec<Stroke> {
         "spiral" => spiral::spiral(grid, p),
         // "contours" and any unknown method fall through to faithful outline tracing.
         _ => contours::contours(grid, p),
+    };
+    let passes = p.passes.clamp(1, u16::MAX as u32) as u16;
+    for s in &mut strokes {
+        s.passes = passes;
     }
+    strokes
 }
 
 /// The union of every method's parameters, deserialized from the JS params object (camelCase keys).
@@ -98,6 +104,8 @@ pub struct Params {
     pub invert: bool,
     /// Seed for the randomized methods (tsp/flow). Same seed ⇒ same arrangement.
     pub seed: u32,
+    /// Number of plot passes for this method (≥ 1).
+    pub passes: u32,
 
     // contours / contourmap
     /// Luma cutoff 0..255 (contours): ink = darker than this. Higher = more ink.
@@ -147,6 +155,7 @@ impl Default for Params {
             target_h_mm: 100.0,
             invert: false,
             seed: 1,
+            passes: 1,
             threshold: 128,
             simplify_tol: 0.3,
             min_area: 8.0,
@@ -342,6 +351,7 @@ fn stroke(points: Vec<Point>) -> Stroke {
         reversible: true,
         group: 0,
         part: 0,
+        passes: 1,
     }
 }
 

@@ -110,6 +110,7 @@ function seedMethodParams(p: RasterParams): RasterMethodParams {
     method: src.method === 'none' ? 'contours' : src.method,
     invert: src.invert,
     seed: src.seed,
+    passes: src.passes,
     threshold: src.threshold,
     simplifyTol: src.simplifyTol,
     minArea: src.minArea,

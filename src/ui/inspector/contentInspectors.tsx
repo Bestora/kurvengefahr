@@ -537,14 +537,25 @@ function RasterMethodControls({
       )}
 
       {m !== 'none' && (
-        <Field label="Invert" title="Swap ink and paper (render the light areas instead of the dark).">
-          <input
-            type="checkbox"
-            className="h-4 w-4 justify-self-start"
-            checked={params.invert}
-            onChange={(e) => onChange({ invert: e.target.checked })}
+        <>
+          <Num
+            label="Passes"
+            title="Number of full passes to plot for this method (1 = single pass)."
+            value={params.passes}
+            step={1}
+            min={1}
+            int
+            onChange={(v) => onChange({ passes: v })}
           />
-        </Field>
+          <Field label="Invert" title="Swap ink and paper (render the light areas instead of the dark).">
+            <input
+              type="checkbox"
+              className="h-4 w-4 justify-self-start"
+              checked={params.invert}
+              onChange={(e) => onChange({ invert: e.target.checked })}
+            />
+          </Field>
+        </>
       )}
     </>
   )

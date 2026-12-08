@@ -79,7 +79,7 @@ async function runJob(job: GenerateMsg) {
 
     const res = wireframe(bytes, JSON.stringify(params))
     // Read the flat buffers out (getters copy into JS memory) before freeing the Rust struct.
-    const flat: FlatGeometry = {
+    const flat: Required<FlatGeometry> = {
       xy: res.xy,
       pressure: res.pressure,
       offsets: res.offsets,
@@ -87,13 +87,14 @@ async function runJob(job: GenerateMsg) {
       reversible: res.reversible,
       group: res.group,
       part: res.part,
+      passes: res.passes,
     }
     res.free()
     if (aborted()) return
 
     post(
       { type: 'partial', jobId, elementId, hash, done: 1, total: 1, ...flat },
-      [flat.xy.buffer, flat.pressure.buffer, flat.offsets.buffer, flat.pen.buffer, flat.reversible.buffer, flat.group.buffer, flat.part.buffer],
+      [flat.xy.buffer, flat.pressure.buffer, flat.offsets.buffer, flat.pen.buffer, flat.reversible.buffer, flat.group.buffer, flat.part.buffer, flat.passes.buffer],
     )
     post({ type: 'done', jobId, elementId })
   } catch (err) {

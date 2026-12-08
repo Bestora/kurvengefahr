@@ -6,8 +6,9 @@ import '../../elements/shapes'
 import { initWasmForTests } from '../wasm/nodeTestInit'
 import { defaultRectParams } from '../../elements/shapes'
 import { IDENTITY_TRANSFORM, type DocElement, type Geometry, type PrusaProfile, type Stroke } from '../types'
-import { PRUSA_MK4 } from '../../store/profiles'
-import { buildPageGeometry } from './index'
+import { PRUSA_MK4, GRBL_PLOTTER } from '../../store/profiles'
+import { buildPageGeometry, expandPassesPerPen, runPipeline, runPipelineGeometry } from './index'
+import { SEG } from './planTypes'
 import { applyEffectsWasm } from '../wasm/effects'
 import { clipToRegion, drawableRegion } from './clip'
 import { optimizeGeometry } from './optimize'
@@ -134,6 +135,44 @@ describe('the full chain to G-code', () => {
       expect(c.x).toBeLessThanOrEqual(p.bed.width + 1e-3)
       expect(c.y).toBeGreaterThanOrEqual(-1e-3)
       expect(c.y).toBeLessThanOrEqual(p.bed.height + 1e-3)
+    }
+  })
+
+  it('expands per-element and per-stroke passes into full passes per pen without extra pen swaps', async () => {
+    const geom: Geometry = [
+      stroke([[10, 10], [20, 10]], 0, { passes: 3 }),
+      stroke([[10, 20], [20, 20]], 0, { passes: 1 }),
+      stroke([[10, 30], [20, 30]], 0, { passes: 2 }),
+      stroke([[30, 10], [40, 10]], 1, { passes: 2 }),
+    ]
+    const expanded = expandPassesPerPen(geom)
+    expect(expanded.map((s) => s.pen)).toEqual([0, 0, 0, 0, 0, 0, 1, 1])
+    // Pass 1: y=10,20,30; Pass 2: y=10,30; Pass 3: y=10 (full passes per pen, not per-stroke).
+    expect(expanded.slice(0, 6).map((s) => s.points[0].y)).toEqual([10, 20, 30, 10, 30, 10])
+
+    const pens = [
+      { id: 0, name: 'Black', color: '#000', width: 0.4 },
+      { id: 1, name: 'Red', color: '#f00', width: 0.4 },
+    ]
+    const prusaRes = await runPipelineGeometry(geom, profile({ pens }))
+    expect(prusaRes.kind).toBe('gcode')
+    if (prusaRes.kind === 'gcode') {
+      // Exactly one pen-change pause between Black and Red.
+      expect(prusaRes.gcode.match(/Change to Red/g)).toHaveLength(1)
+      // 3 + 1 + 2 + 2 = 8 pen-down moves (Z0.000).
+      expect(prusaRes.gcode.match(/^G1 Z0\.000 /gm)).toHaveLength(8)
+    }
+
+    // Per-element `passes` flows through runPipeline (buildPageGeometry → optimize → expandPassesPerPen).
+    const el1: DocElement = { ...rectElement(10, 10, 10, 10), pen: 0, passes: 3 }
+    const el2: DocElement = { ...rectElement(40, 10, 10, 10), pen: 1, passes: 2 }
+    const grblProfile = { ...structuredClone(GRBL_PLOTTER), pens }
+    const grblRes = await runPipeline([el1, el2], grblProfile)
+    expect(grblRes.kind).toBe('grbl')
+    if (grblRes.kind === 'grbl') {
+      expect(grblRes.optimized.map((s) => s.pen)).toEqual([0, 0, 0, 1, 1])
+      const swaps = Array.from(grblRes.tape.kind).filter((k) => k === SEG.pausePenswap)
+      expect(swaps).toHaveLength(1)
     }
   })
 })

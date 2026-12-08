@@ -30,6 +30,7 @@ function decode(res: GeometryBuffers): Geometry {
     reversible: res.reversible,
     group: res.group,
     part: res.part,
+    passes: res.passes,
   })
   res.free()
   return out

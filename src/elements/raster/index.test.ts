@@ -234,4 +234,59 @@ describe('raster regions (method override and exclude)', () => {
       useRasterRegions.getState().clear()
     }
   })
+
+  it('sanitizes per-method passes and stamps distinct pass counts for base vs regions in WASM', () => {
+    const clean = sanitizeRasterParams({
+      method: 'hatch',
+      passes: 2,
+      regions: [
+        {
+          id: 'r1',
+          mode: 'method',
+          enabled: true,
+          shape: { kind: 'rect', x: 0, y: 0, w: 0.5, h: 1 },
+          method: 'contours',
+          passes: 4,
+        },
+        {
+          id: 'r2',
+          mode: 'method',
+          enabled: true,
+          shape: { kind: 'rect', x: 0.5, y: 0, w: 0.5, h: 1 },
+          method: 'hatch',
+          passes: 0,
+        },
+      ],
+    })
+    expect(clean.passes).toBe(2)
+    expect(clean.regions![0].passes).toBe(4)
+    expect(clean.regions![1].passes).toBe(1)
+
+    const rgba = solidSquareRgba(40, 0)
+    const params = {
+      ...defaultRasterParams('img', 40, 40, 40, 40),
+      method: 'scanlines' as const,
+      spacing: 4,
+      amplitude: 0,
+      passes: 2,
+      regions: [
+        {
+          ...defaultRasterParams('img', 40, 40, 40, 40),
+          id: 'r-method',
+          mode: 'method' as const,
+          enabled: true,
+          shape: { kind: 'rect' as const, x: 0, y: 0, w: 0.5, h: 1 },
+          method: 'hatch' as const,
+          spacing: 4,
+          angle: 90,
+          levels: 1,
+          passes: 3,
+        },
+      ],
+    }
+    const res = vectorize_image(rgba, 40, 40, JSON.stringify(params))
+    const passCounts = new Set(Array.from(res.passes))
+    res.free()
+    expect(passCounts).toEqual(new Set([2, 3]))
+  })
 })

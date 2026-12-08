@@ -146,6 +146,7 @@ pub(crate) fn trace_mask(
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         });
     }
     out

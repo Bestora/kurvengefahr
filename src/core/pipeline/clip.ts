@@ -43,6 +43,7 @@ export function clipToRegion(geom: Geometry, r: Rect): Geometry {
     flat.reversible,
     flat.group,
     flat.part,
+    flat.passes,
     r.x0,
     r.y0,
     r.x1,
@@ -56,6 +57,7 @@ export function clipToRegion(geom: Geometry, r: Rect): Geometry {
     reversible: res.reversible,
     group: res.group,
     part: res.part,
+    passes: res.passes,
   })
   res.free()
   return out
@@ -81,7 +83,7 @@ export function clipToPolygon(geom: Geometry, rings: Point[][]): Geometry {
     }
   }
   ringStarts[rings.length] = p
-  const res = wasmClipPolygon(flat.xy, flat.pressure, flat.offsets, flat.pen, flat.reversible, flat.group, flat.part, ringXy, ringStarts)
+  const res = wasmClipPolygon(flat.xy, flat.pressure, flat.offsets, flat.pen, flat.reversible, flat.group, flat.part, flat.passes, ringXy, ringStarts)
   const out = unflatten({
     xy: res.xy,
     pressure: res.pressure,
@@ -90,6 +92,7 @@ export function clipToPolygon(geom: Geometry, rings: Point[][]): Geometry {
     reversible: res.reversible,
     group: res.group,
     part: res.part,
+    passes: res.passes,
   })
   res.free()
   return out

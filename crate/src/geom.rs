@@ -27,6 +27,9 @@ pub struct Stroke {
     /// never influences plotting. 0 = untagged. Assigned by generators, carried untouched through
     /// effects/clip; the optimizer does not care about it.
     pub part: u16,
+    /// Number of plot passes for this stroke (≥ 1; 0 treated as 1). Preserved through effects,
+    /// clipping, cleanup, and ordering; expanded into full passes per pen right before emission.
+    pub passes: u16,
 }
 
 /// Flat geometry returned to JS. Each getter hands back a fresh typed array (a copy).
@@ -39,6 +42,7 @@ pub struct GeometryBuffers {
     reversible: Vec<u8>,
     group: Vec<u32>,
     part: Vec<u16>,
+    passes: Vec<u16>,
 }
 
 #[wasm_bindgen]
@@ -71,6 +75,10 @@ impl GeometryBuffers {
     pub fn part(&self) -> Vec<u16> {
         self.part.clone()
     }
+    #[wasm_bindgen(getter)]
+    pub fn passes(&self) -> Vec<u16> {
+        self.passes.clone()
+    }
 }
 
 impl GeometryBuffers {
@@ -82,6 +90,7 @@ impl GeometryBuffers {
         let mut reversible = Vec::with_capacity(strokes.len());
         let mut group = Vec::with_capacity(strokes.len());
         let mut part = Vec::with_capacity(strokes.len());
+        let mut passes = Vec::with_capacity(strokes.len());
         offsets.push(0);
         for s in strokes {
             for p in &s.points {
@@ -94,6 +103,7 @@ impl GeometryBuffers {
             reversible.push(s.reversible as u8);
             group.push(s.group);
             part.push(s.part);
+            passes.push(s.passes.max(1));
         }
         GeometryBuffers {
             xy,
@@ -103,11 +113,13 @@ impl GeometryBuffers {
             reversible,
             group,
             part,
+            passes,
         }
     }
 }
 
 /// Decode the flat input arrays (as flattened by `serde.ts`) back into strokes.
+#[allow(clippy::too_many_arguments)]
 pub fn decode(
     xy: &[f32],
     pressure: &[f32],
@@ -116,6 +128,7 @@ pub fn decode(
     reversible: &[u8],
     group: &[u32],
     part: &[u16],
+    passes: &[u16],
 ) -> Vec<Stroke> {
     (0..pen.len())
         .map(|i| {
@@ -134,6 +147,7 @@ pub fn decode(
                 reversible: reversible[i] != 0,
                 group: group[i],
                 part: part[i],
+                passes: passes.get(i).copied().unwrap_or(1).max(1),
             }
         })
         .collect()

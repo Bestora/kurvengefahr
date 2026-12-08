@@ -46,7 +46,9 @@ import { sanitizeEffects } from '../../effects/registry'
 // (`fillPattern`, `fillOverlap`), and per-image `regions` (method overrides and exclusions).
 // Additive fields backfilled by sanitizers; the bump fences off older apps that would silently
 // drop custom pen widths, fall back on `outlinefill`, or ignore raster regions.
-export const CURRENT_DOC_SCHEMA = 12
+// v13: per-element & per-raster-method plot `passes` (integer ≥ 1, default 1).
+// Additive fields backfilled to 1 by sanitizers.
+export const CURRENT_DOC_SCHEMA = 13
 export const CURRENT_LIBRARY_SCHEMA = 5
 export const CURRENT_TOOLS_SCHEMA = 1
 
@@ -270,6 +272,10 @@ export function sanitizeElements(arr: unknown): DocElement[] {
       // Pressure is optional (absent = full); keep it only when a valid 0..1 value is stored.
       ...(typeof e.pressure === 'number' && Number.isFinite(e.pressure)
         ? { pressure: Math.min(1, Math.max(0, e.pressure)) }
+        : {}),
+      // Passes is optional (absent = 1); keep only integers > 1.
+      ...(typeof e.passes === 'number' && Number.isFinite(e.passes) && Math.round(e.passes) > 1
+        ? { passes: Math.round(e.passes) }
         : {}),
     })
   }

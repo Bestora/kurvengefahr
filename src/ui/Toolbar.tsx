@@ -23,9 +23,8 @@ import { useUI } from '../store/ui'
 import { useHistory, undo, redo } from '../store/history'
 import { regenerateAll, needsManualRegen } from '../core/generation'
 import { validateProfile } from '../core/profileValidation'
-import { buildPlottableGeometry } from '../core/pipeline'
-import { optimizeGeometry } from '../core/pipeline/optimize'
-import { penParkInPage, plotStartInPage } from '../core/pipeline/toMachine'
+import { buildPlottableGeometry, planGeometry } from '../core/pipeline'
+import { penParkInPage } from '../core/pipeline/toMachine'
 import { buildToolpath } from '../core/preview/toolpath'
 import { exportGcode, plotGcode } from '../output/export'
 import { BridgeError } from '../output/plot'
@@ -141,7 +140,7 @@ export function Toolbar() {
       // preview and plot agree on the order (same seed as runPipeline).
       const park = penParkInPage(profile)
       const plottable = buildPlottableGeometry(elements, profile)
-      const optimized = await optimizeGeometry(plottable, plotStartInPage(profile, fiducial), profile.pens.map((p) => p.id))
+      const optimized = await planGeometry(plottable, profile, fiducial)
       // Preview is a read-only mode — disarm any drawing tool so the toolbar reflects it and exiting
       // doesn't drop you back into a half-armed tool.
       useTools.getState().setTool('select')

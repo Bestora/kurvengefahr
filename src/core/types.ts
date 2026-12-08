@@ -9,6 +9,10 @@ export interface Point {
   /** Optional per-point pressure, 0..1. Constant in MVP; reserved for effects
    *  (e.g. pen-lift taper over the last few mm of a stroke). */
   pressure?: number
+  /** Number of passes to plot this element (integer ≥ 1; absent ⇒ 1). Like `pen`/`pressure`, this
+   *  is *not* a geometry-affecting param (cheap re-place/re-emit, never a regenerate). Raster
+   *  elements carry per-method/per-region passes inside `RasterMethodParams` instead. */
+  passes?: number
 }
 
 export type PenId = number
@@ -34,6 +38,10 @@ export interface Stroke {
    *  registry `partLabel` names it) and never influences plotting. 0/undefined = untagged. Assigned
    *  by generators, carried untouched through effects/clip/place. */
   part?: number
+  /** Number of passes to plot this stroke (integer ≥ 1; absent ⇒ 1). Set by raster methods/regions
+   *  or stamped from `DocElement.passes`, preserved through effects/clip/optimize, and expanded
+   *  into full passes per pen right before emission/preview. */
+  passes?: number
 }
 
 /** The entire interface between "things that make marks" and "things that make motion." */
@@ -189,6 +197,10 @@ export interface DocElement<TParams = unknown> {
    *  varies pressure sets per-point pressure in its generator (and opts out of stamping, like
    *  `multiPen`). Multi-pen types (e.g. `clip`) carry per-member pressure instead. */
   pressure?: number
+  /** Number of passes to plot this element (integer ≥ 1; absent ⇒ 1). Like `pen`/`pressure`, this
+   *  is *not* a geometry-affecting param (cheap re-place/re-emit, never a regenerate). Raster
+   *  elements carry per-method/per-region passes inside `RasterMethodParams` instead. */
+  passes?: number
 }
 
 export interface Pen {

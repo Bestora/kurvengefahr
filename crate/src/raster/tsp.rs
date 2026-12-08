@@ -49,6 +49,7 @@ pub fn tsp(grid: &Grid, p: &Params) -> Vec<Stroke> {
         reversible: false,
         group: 0,
         part: 0,
+        passes: 1,
     }]
 }
 

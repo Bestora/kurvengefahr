@@ -9,6 +9,7 @@
 //   reversible: Uint8Array,  length nStrokes (0/1)
 //   group:      Uint32Array, length nStrokes (chain id; 0 = free singleton)
 //   part:       Uint16Array, length nStrokes (sub-part tag; 0 = untagged)
+//   passes:     Uint16Array, length nStrokes (plot pass count; ≥ 1)
 import type { Geometry } from '../types'
 
 export interface FlatGeometry {
@@ -19,11 +20,12 @@ export interface FlatGeometry {
   reversible: Uint8Array
   group: Uint32Array
   part: Uint16Array
+  passes?: Uint16Array
 }
 
 const DEFAULT_PRESSURE = 1
 
-export function flatten(geom: Geometry): FlatGeometry {
+export function flatten(geom: Geometry): Required<FlatGeometry> {
   let nPoints = 0
   for (const s of geom) nPoints += s.points.length
 
@@ -34,6 +36,7 @@ export function flatten(geom: Geometry): FlatGeometry {
   const reversible = new Uint8Array(geom.length)
   const group = new Uint32Array(geom.length)
   const part = new Uint16Array(geom.length)
+  const passes = new Uint16Array(geom.length)
 
   let p = 0
   for (let i = 0; i < geom.length; i++) {
@@ -43,6 +46,7 @@ export function flatten(geom: Geometry): FlatGeometry {
     reversible[i] = s.reversible ? 1 : 0
     group[i] = s.group ?? 0
     part[i] = s.part ?? 0
+    passes[i] = Math.max(1, Math.min(65535, Math.round(s.passes ?? 1)))
     for (const pt of s.points) {
       xy[p * 2] = pt.x
       xy[p * 2 + 1] = pt.y
@@ -51,11 +55,11 @@ export function flatten(geom: Geometry): FlatGeometry {
     }
   }
   offsets[geom.length] = p
-  return { xy, pressure, offsets, pen, reversible, group, part }
+  return { xy, pressure, offsets, pen, reversible, group, part, passes }
 }
 
 export function unflatten(flat: FlatGeometry): Geometry {
-  const { xy, pressure, offsets, pen, reversible, group, part } = flat
+  const { xy, pressure, offsets, pen, reversible, group, part, passes } = flat
   const geom: Geometry = []
   const nStrokes = pen.length
   for (let i = 0; i < nStrokes; i++) {
@@ -68,6 +72,7 @@ export function unflatten(flat: FlatGeometry): Geometry {
     const stroke: Geometry[number] = { points, pen: pen[i], reversible: reversible[i] !== 0 }
     if (group[i] !== 0) stroke.group = group[i]
     if (part[i] !== 0) stroke.part = part[i]
+    if (passes && passes[i] > 1) stroke.passes = passes[i]
     geom.push(stroke)
   }
   return geom

@@ -1012,6 +1012,7 @@ fn make_stroke(points: Vec<Point>, part: u16) -> Stroke {
         reversible: true,
         group: 0,
         part,
+        passes: 1,
     }
 }
 

@@ -183,6 +183,17 @@ describe('sanitizeElements', () => {
     expect(els[0].pen).toBe(3) // lifted from legacy params.pen
     expect(els[1].pen).toBe(1) // top-level pen wins
   })
+
+  it('sanitizes per-element passes (omitting <= 1 and rounding > 1)', () => {
+    const els = sanitizeElements([
+      { id: 'one', type: 'rect', params: {}, passes: 1 },
+      { id: 'zero', type: 'rect', params: {}, passes: 0 },
+      { id: 'neg', type: 'rect', params: {}, passes: -2 },
+      { id: 'frac', type: 'rect', params: {}, passes: 2.6 },
+      { id: 'four', type: 'rect', params: {}, passes: 4 },
+    ])
+    expect(els.map((e) => e.passes)).toEqual([undefined, undefined, undefined, 3, 4])
+  })
 })
 
 describe('sanitizeProfile', () => {

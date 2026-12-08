@@ -33,24 +33,26 @@ fn key(p: Point) -> Key {
 
 pub fn cleanup(strokes: &[Stroke]) -> Vec<Stroke> {
     let mut out: Vec<Stroke> = Vec::new();
-    let mut by_pen: HashMap<u16, Vec<&Stroke>> = HashMap::new();
+    // Partition by (pen, passes) so strokes with different pass counts never merge or dedupe
+    // into one another while strokes with the same pen & passes still chain and dedupe normally.
+    let mut by_key: HashMap<(u16, u16), Vec<&Stroke>> = HashMap::new();
     for s in strokes {
         if s.group != 0 || varies_pressure(s) {
             out.push(s.clone()); // locked chain or variable-pressure stroke — leave exactly as-is
         } else if s.points.len() >= 2 {
-            by_pen.entry(s.pen).or_default().push(s);
+            by_key.entry((s.pen, s.passes.max(1))).or_default().push(s);
         }
     }
-    // Stable pen order for determinism (HashMap iteration is not ordered).
-    let mut pens: Vec<u16> = by_pen.keys().copied().collect();
-    pens.sort_unstable();
-    for pen in pens {
-        out.extend(clean_pen(&by_pen[&pen], pen));
+    // Stable key order for determinism (HashMap iteration is not ordered).
+    let mut keys: Vec<(u16, u16)> = by_key.keys().copied().collect();
+    keys.sort_unstable();
+    for (pen, passes) in keys {
+        out.extend(clean_pen(&by_key[&(pen, passes)], pen, passes));
     }
     out
 }
 
-fn clean_pen(strokes: &[&Stroke], pen: u16) -> Vec<Stroke> {
+fn clean_pen(strokes: &[&Stroke], pen: u16, passes: u16) -> Vec<Stroke> {
     // 1. Deduped undirected segments + a representative point per vertex.
     let mut coord: HashMap<Key, Point> = HashMap::new();
     let mut seen: HashMap<(Key, Key), usize> = HashMap::new();
@@ -170,6 +172,7 @@ fn clean_pen(strokes: &[&Stroke], pen: u16) -> Vec<Stroke> {
                     reversible: true,
                     group: 0,
                     part: 0,
+                    passes,
                 })
             } else {
                 None
@@ -224,6 +227,7 @@ mod tests {
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         }
     }
     fn total_points(v: &[Stroke]) -> usize {
@@ -302,6 +306,7 @@ mod tests {
             reversible: true,
             group: 0,
             part: 0,
+            passes: 1,
         }]);
         assert_eq!(out.len(), 1);
         assert_eq!(
@@ -331,5 +336,21 @@ mod tests {
             3,
             "two pens stay separate; the locked chain passes through"
         );
+    }
+
+    #[test]
+    fn keeps_different_pass_counts_separate() {
+        let a = Stroke {
+            passes: 1,
+            ..s(0, &[(0.0, 0.0), (1.0, 0.0)])
+        };
+        let b = Stroke {
+            passes: 3,
+            ..s(0, &[(0.0, 0.0), (1.0, 0.0)])
+        };
+        let out = cleanup(&[a, b]);
+        let mut passes: Vec<u16> = out.iter().map(|st| st.passes).collect();
+        passes.sort_unstable();
+        assert_eq!(passes, vec![1, 3]);
     }
 }

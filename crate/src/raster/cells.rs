@@ -113,6 +113,7 @@ pub fn voronoi(grid: &Grid, p: &Params) -> Vec<Stroke> {
                     reversible: true,
                     group: 0,
                     part: 0,
+                    passes: 1,
                 });
             }
         }

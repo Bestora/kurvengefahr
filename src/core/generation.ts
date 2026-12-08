@@ -111,6 +111,7 @@ interface PartialMsg {
   reversible: Uint8Array
   group: Uint32Array
   part: Uint16Array
+  passes?: Uint16Array
 }
 type WorkerOut =
   | { type: 'loading-model'; jobId: number; elementId: string }
@@ -257,6 +258,7 @@ function handleMessage(msg: WorkerOut) {
       reversible: msg.reversible,
       group: msg.group,
       part: msg.part,
+      passes: msg.passes,
     })
     markGenerated(msg.elementId, job.hash, geom)
     if (msg.meta !== undefined) generatedMeta.set(msg.elementId, msg.meta)

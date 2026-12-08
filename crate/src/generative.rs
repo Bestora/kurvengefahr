@@ -85,6 +85,7 @@ fn poly(points: Vec<Point>) -> Stroke {
         reversible: true,
         group: 0,
         part: 0,
+        passes: 1,
     }
 }
 

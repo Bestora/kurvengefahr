@@ -82,7 +82,7 @@ async function runJob(job: GenerateMsg) {
 
     const res = logo_run(JSON.stringify(params))
     // Read the flat buffers out (getters copy into JS memory) before freeing the Rust struct.
-    const flat: FlatGeometry = {
+    const flat: Required<FlatGeometry> = {
       xy: res.xy,
       pressure: res.pressure,
       offsets: res.offsets,
@@ -90,6 +90,7 @@ async function runJob(job: GenerateMsg) {
       reversible: res.reversible,
       group: res.group,
       part: res.part,
+      passes: res.passes,
     }
     // The turtle's end pose (element-local page mm + compass heading) — the editor draws a
     // turtle marker there. Travels as the generic `meta` sidecar of the partial message.
@@ -99,7 +100,7 @@ async function runJob(job: GenerateMsg) {
 
     post(
       { type: 'partial', jobId, elementId, hash, done: 1, total: 1, meta, ...flat },
-      [flat.xy.buffer, flat.pressure.buffer, flat.offsets.buffer, flat.pen.buffer, flat.reversible.buffer, flat.group.buffer, flat.part.buffer],
+      [flat.xy.buffer, flat.pressure.buffer, flat.offsets.buffer, flat.pen.buffer, flat.reversible.buffer, flat.group.buffer, flat.part.buffer, flat.passes.buffer],
     )
     post({ type: 'done', jobId, elementId })
   } catch (err) {
