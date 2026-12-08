@@ -330,7 +330,7 @@ mod tests {
                 reversible: true,
                 group: 0,
                 part: 0,
-            passes: 1,
+                passes: 1,
             },
             Stroke {
                 points: vec![
@@ -349,7 +349,7 @@ mod tests {
                 reversible: true,
                 group: 0,
                 part: 0,
-            passes: 1,
+                passes: 1,
             },
         ];
         let json = r#"[{"type":"roughen","enabled":true,"amplitudeMm":3,"detailMm":5,"tremorMm":0.5,"seed":9}]"#;
@@ -505,7 +505,7 @@ mod tests {
                 reversible: true,
                 group: 0,
                 part: 0,
-            passes: 1,
+                passes: 1,
             },
             Stroke {
                 points: vec![
@@ -524,7 +524,7 @@ mod tests {
                 reversible: true,
                 group: 0,
                 part: 0,
-            passes: 1,
+                passes: 1,
             },
         ];
         let json = r#"[{"type":"sketch","enabled":true,"passes":2,"offsetMm":1.0,"seed":4}]"#;
