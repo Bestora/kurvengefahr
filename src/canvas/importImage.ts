@@ -1,6 +1,7 @@
 // Content-import actions: pick a file and route it — SVG/DXF to their import dialogs, STL to a
-// 3D model (wireframe) element, PDF (first page) to a raster element at true size, anything else to a raster image element (stored downsampled, sized ~100 mm
-// on its longest side). Entry points are a file picker (the toolbar "Import" button + menu/palette
+// 3D model (wireframe) element, PDF (first page) to a raster element at true size, a PNG with a
+// print resolution (pHYs >= 150 dpi) at true size on the page origin, anything else to a raster
+// image element (stored downsampled, sized ~100 mm on its longest side). Entry points are a file picker (the toolbar "Import" button + menu/palette
 // "Import…") and a clipboard paste; all funnel through `importFile`. Unlike the drawing tools
 // these aren't canvas modes; they're one-shot actions, not `Tool`s. New raster/model elements
 // auto-generate via the generation controller.
@@ -11,6 +12,7 @@ import { defaultRasterParams } from '../elements/raster'
 import { defaultModelParams } from '../elements/model'
 import { pickFile } from '../output/download'
 import { renderPdfPage } from './importPdf'
+import { pngSizeMm } from './pngSize'
 import { useSvgImport } from '../store/svgImport'
 import { useDxfImport } from '../store/dxfImport'
 
@@ -76,6 +78,9 @@ async function addPdfElement(file: File): Promise<void> {
 export async function addImageElement(source: File | Blob): Promise<string | null> {
   try {
     const { imageId, width, height } = await importImage(source)
+    const real = pngSizeMm(new Uint8Array(await source.arrayBuffer()))
+    if (real)
+      return useDoc.getState().addElement('raster', defaultRasterParams(imageId, width, height, real.widthMm, real.heightMm), { x: 0, y: 0 })
     const longest = Math.max(width, height) || 1
     const s = 100 / longest
     const tw = Math.max(1, width * s)
