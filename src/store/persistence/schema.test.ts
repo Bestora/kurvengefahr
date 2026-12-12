@@ -194,6 +194,15 @@ describe('sanitizeElements', () => {
     ])
     expect(els.map((e) => e.passes)).toEqual([undefined, undefined, undefined, 3, 4])
   })
+
+  it('preserves valid group document bounds and drops malformed ones', () => {
+    const els = sanitizeElements([
+      { id: 'a4', type: 'group', params: { bounds: { w: 210, h: 297 } } },
+      { id: 'bad', type: 'group', params: { bounds: { w: 0, h: 100 } } },
+      { id: 'plain', type: 'group', params: {} },
+    ])
+    expect(els.map((e) => e.params)).toEqual([{ bounds: { w: 210, h: 297 } }, {}, {}])
+  })
 })
 
 describe('sanitizeProfile', () => {

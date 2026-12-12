@@ -25,7 +25,7 @@ import {
   composeTransforms,
   type Matrix,
 } from '../core/pipeline/place'
-import { elementLocalGeometry } from '../core/pipeline/clipGeometry'
+import { elementLocalGeometry, elementPageBounds, type PageBounds } from '../core/pipeline/clipGeometry'
 import type { DocSnapshot } from './persistence/schema'
 import type { Geometry, Point } from '../core/types'
 import { cornerNode, defaultHatch, pathOutlineStrokes, weldContours } from '../elements/shapes'
@@ -55,27 +55,10 @@ let seedCounter = 1
 
 export type AlignEdge = 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom'
 
-interface BBox {
-  x0: number
-  y0: number
-  x1: number
-  y1: number
-}
-
-/** Page-space bounding box of an element's placed geometry (for alignment). */
-function pageBBox(el: DocElement): BBox | null {
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (const s of place(generateLocal(el), el.transform))
-    for (const p of s.points) {
-      if (p.x < x0) x0 = p.x
-      if (p.y < y0) y0 = p.y
-      if (p.x > x1) x1 = p.x
-      if (p.y > y1) y1 = p.y
-    }
-  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null
+function membersMap(elements: DocElement[]): Map<string, DocElement[]> {
+  const m = new Map<string, DocElement[]>()
+  for (const e of elements) if (e.parent) m.set(e.parent, [...(m.get(e.parent) ?? []), e])
+  return m
 }
 
 /** Page-space closed-boundary rings of a closed shape (rect / ellipse / closed-contour path),
@@ -294,11 +277,12 @@ interface DocStore {
   /** Add an element of any registered type at a page-space transform; selects it. Returns its id. */
   addElement: (type: string, params: unknown, transform?: Partial<Transform>) => string
   /** Add many elements at once (one history step). Optionally wrap them in a new `group` container
-   *  (e.g. an SVG import) — then the group is selected; otherwise the elements are. Returns the
-   *  member ids (not the container's). */
+   *  (e.g. an SVG import) — then the group is selected; otherwise the elements are. When `group`
+   *  carries `transform`/`bounds`, members stay in group-local coordinates and the container carries
+   *  the placement + optional viewport frame. Returns the member ids (not the container's). */
   addElements: (
     specs: { type: string; params: unknown; pen?: PenId; transform?: Partial<Transform> }[],
-    group?: { name: string },
+    group?: { name: string; transform?: Partial<Transform>; bounds?: { w: number; h: number } },
   ) => string[]
   /** Group the given elements under a new `group` container; returns its id (empty string if <1
    *  element). Members keep their page positions (the container starts at identity). */
@@ -443,11 +427,20 @@ export const useDoc = create<DocStore>((set, get) => ({
       pen: s.pen ?? 0,
       ...(groupId ? { parent: groupId } : {}),
     }))
-    // A group container (identity transform) appended after its members, so members keep their page
-    // positions and the whole import transforms as one unit.
+    // A group container appended after its members (z-order), carrying any placement transform and
+    // optional viewport frame (`bounds`) so the whole import transforms as one unit.
     const container: DocElement[] =
       group && groupId
-        ? [{ id: groupId, type: 'group', transform: { ...IDENTITY_TRANSFORM }, params: {}, pen: 0, name: group.name }]
+        ? [
+            {
+              id: groupId,
+              type: 'group',
+              transform: { ...IDENTITY_TRANSFORM, ...group.transform },
+              params: group.bounds ? { bounds: group.bounds } : {},
+              pen: 0,
+              name: group.name,
+            },
+          ]
         : []
     set((state) => ({
       elements: [...state.elements, ...created, ...container],
@@ -567,14 +560,15 @@ export const useDoc = create<DocStore>((set, get) => ({
   align: (edge) =>
     set((state) => {
       if (state.selectedIds.length < 2) return {}
-      const boxes = new Map<string, BBox>()
+      const membersOf = membersMap(state.elements)
+      const boxes = new Map<string, PageBounds>()
       let gx0 = Infinity
       let gy0 = Infinity
       let gx1 = -Infinity
       let gy1 = -Infinity
       for (const id of state.selectedIds) {
         const el = state.elements.find((e) => e.id === id)
-        const bb = el && pageBBox(el)
+        const bb = el && elementPageBounds(el, membersOf)
         if (!bb) continue
         boxes.set(id, bb)
         gx0 = Math.min(gx0, bb.x0)
@@ -605,24 +599,21 @@ export const useDoc = create<DocStore>((set, get) => ({
     set((state) => {
       const sel = new Set(state.selectedIds)
       if (!sel.size) return {}
-      const membersOf = new Map<string, DocElement[]>()
-      for (const e of state.elements)
-        if (e.parent) membersOf.set(e.parent, [...(membersOf.get(e.parent) ?? []), e])
-      // Combined page bbox of the selection's placed (post-effect) geometry — what the user sees.
-      // Uses elementLocalGeometry so containers (no own generator) mirror about their real extent.
+      const membersOf = membersMap(state.elements)
+      // Combined page bbox of the selection (post-effect geometry + any declared document/viewport
+      // frame, e.g. an SVG's DIN A4 viewBox/width/height — so mirroring flips the whole document).
       let x0 = Infinity
       let y0 = Infinity
       let x1 = -Infinity
       let y1 = -Infinity
       for (const el of state.elements) {
         if (!sel.has(el.id)) continue
-        for (const s of place(elementLocalGeometry(el, membersOf), el.transform))
-          for (const p of s.points) {
-            if (p.x < x0) x0 = p.x
-            if (p.y < y0) y0 = p.y
-            if (p.x > x1) x1 = p.x
-            if (p.y > y1) y1 = p.y
-          }
+        const bb = elementPageBounds(el, membersOf)
+        if (!bb) continue
+        x0 = Math.min(x0, bb.x0)
+        y0 = Math.min(y0, bb.y0)
+        x1 = Math.max(x1, bb.x1)
+        y1 = Math.max(y1, bb.y1)
       }
       if (!Number.isFinite(x0)) return {}
       const c = axis === 'x' ? (x0 + x1) / 2 : (y0 + y1) / 2

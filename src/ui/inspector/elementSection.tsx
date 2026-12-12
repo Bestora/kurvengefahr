@@ -27,6 +27,7 @@ import type { ModelParams } from '../../elements/model'
 import type { TextParams } from '../../elements/text'
 import type { GenerativeParams } from '../../elements/generative'
 import type { RectParams, EllipseParams, PolygonParams, PathParams } from '../../elements/shapes'
+import type { GroupParams } from '../../elements/group'
 import { Button, IconButton, Field, SectionTitle, Banner } from '../primitives'
 import { MOD_KEY } from '../shortcuts'
 import { Num, SliderNum, PenSelect } from './controls'
@@ -259,6 +260,7 @@ export function ElementSection() {
     s.selectedIds.length === 1 ? (s.elements.find((e) => e.id === s.selectedIds[0]) ?? null) : null,
   )
   const setTransform = useDoc((s) => s.setTransform)
+  const setParams = useDoc((s) => s.setParams)
   const setPen = useDoc((s) => s.setPen)
   const setDash = useDoc((s) => s.setDash)
   const setPressure = useDoc((s) => s.setPressure)
@@ -307,6 +309,38 @@ export function ElementSection() {
         <ModelInspector id={element.id} params={element.params as ModelParams} />
       )}
       {element.type === 'logo' && <LogoInspector id={element.id} params={element.params as LogoParams} />}
+      {element.type === 'group' && (element.params as GroupParams).bounds && (
+        <>
+          <SectionTitle title="Imported document frame (viewBox / width × height). Mirroring, aligning, rotating, and resizing act on this full frame; it plots no marks.">
+            Document frame
+          </SectionTitle>
+          <Num
+            label="Width (mm)"
+            value={(element.params as GroupParams).bounds!.w}
+            step={1}
+            min={0.1}
+            onChange={(w) =>
+              setParams(element.id, { bounds: { w, h: (element.params as GroupParams).bounds!.h } })
+            }
+          />
+          <Num
+            label="Height (mm)"
+            value={(element.params as GroupParams).bounds!.h}
+            step={1}
+            min={0.1}
+            onChange={(h) =>
+              setParams(element.id, { bounds: { w: (element.params as GroupParams).bounds!.w, h } })
+            }
+          />
+          <Button
+            className="mt-1 w-full"
+            title="Remove the document frame so selection, mirroring, and alignment use only the paths' tight bounds"
+            onClick={() => setParams(element.id, {})}
+          >
+            Crop frame to contents
+          </Button>
+        </>
+      )}
 
       {element.type !== 'path' && (
         <Button

@@ -6,6 +6,7 @@
 use crate::geom::{Point, Stroke};
 use crate::poly::{crossings, inside_multi, P};
 
+#[derive(Clone, Copy)]
 pub struct Rect {
     pub x0: f32,
     pub y0: f32,

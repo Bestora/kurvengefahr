@@ -10,12 +10,39 @@ import type { MachineProfile } from '../core/types'
 export const USVG_DPI = 96
 export const MM_PER_IN = 25.4
 
-/** Does the SVG declare a physical size (mm/cm/in/pt/pc) rather than pixels/user-units? Sniffed from
- *  the root `<svg width="…">` so the import dialog can offer true 1:1 (no DPI needed). */
+const PHYS_LEN_RE = /^\s*\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*(mm|cm|in|pt|pc)\s*$/i
+
+/** Extract the opening `<svg …>` tag after stripping XML comments and prolog, or null. */
+function rootSvgOpenTag(bytes: Uint8Array): string | null {
+  const text = new TextDecoder().decode(bytes)
+  const stripped = text.replace(/<!--[\s\S]*?-->/g, '')
+  const m = stripped.match(/<svg\b[^>]*>/i)
+  return m ? m[0] : null
+}
+
+/** Does the SVG declare a physical size (mm/cm/in/pt/pc) on its root `<svg>` `width` or `height`
+ *  (attribute or inline `style`) rather than pixels/user-units? Used so the import dialog can
+ *  default to true 1:1 (no DPI needed). */
 export function svgIsPhysical(bytes: Uint8Array): boolean {
-  const head = new TextDecoder().decode(bytes.slice(0, 4096))
-  const m = head.match(/<svg\b[^>]*?\bwidth\s*=\s*["']\s*[\d.]+\s*(mm|cm|in|pt|pc)\s*["']/i)
-  return !!m
+  const tag = rootSvgOpenTag(bytes)
+  if (!tag) return false
+  for (const attr of ['width', 'height']) {
+    const m = tag.match(new RegExp(`\\b${attr}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'))
+    const val = m?.[1] ?? m?.[2]
+    if (val && PHYS_LEN_RE.test(val)) return true
+  }
+  const styleMatch = tag.match(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i)
+  const style = styleMatch?.[1] ?? styleMatch?.[2]
+  if (style) {
+    for (const decl of style.split(';')) {
+      const idx = decl.indexOf(':')
+      if (idx < 0) continue
+      const k = decl.slice(0, idx).trim().toLowerCase()
+      const v = decl.slice(idx + 1).trim()
+      if ((k === 'width' || k === 'height') && PHYS_LEN_RE.test(v)) return true
+    }
+  }
+  return false
 }
 
 export interface SvgImportOptions {
@@ -116,31 +143,45 @@ export function importOffset(
 
 /** Import an SVG's bytes as native path elements. Returns the number of elements created. */
 export function addSvgElements(bytes: Uint8Array, opts: SvgImportOptions): number {
-  const shapes = importSvgRaw(bytes, opts.occlude, opts.targetSize, opts.pxToMm)
+  const { shapes, viewport } = importSvgRaw(bytes, opts.occlude, opts.targetSize, opts.pxToMm)
   if (!shapes.length) return 0
   const profile = useDoc.getState().profile
 
-  // Overall bounds (mm, SVG origin), to centre the import on the bed.
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  for (const s of shapes)
-    for (const ring of s.rings)
-      for (const p of ring.points) {
-        if (p.x < minX) minX = p.x
-        if (p.y < minY) minY = p.y
-        if (p.x > maxX) maxX = p.x
-        if (p.y > maxY) maxY = p.y
-      }
-  if (!Number.isFinite(minX)) return 0
-  const { x: offX, y: offY } = importOffset({ minX, minY, maxX, maxY }, profile.bed, opts.keepPosition)
+  // Overall bounds (mm, SVG origin). When the SVG declares a viewBox / width / height, keep the
+  // shapes in SVG-local coordinates and wrap them in a bounded `group` placed at `(offX, offY)` so
+  // the SVG's full document size survives after import (mirroring, aligning, rotating, resizing,
+  // and selection framing act on the full SVG document rather than just the tight path bounds).
+  const hasFrame = viewport.hasViewport && viewport.width > 0 && viewport.height > 0
+  let bounds: { minX: number; minY: number; maxX: number; maxY: number }
+  if (hasFrame) {
+    bounds = { minX: 0, minY: 0, maxX: viewport.width, maxY: viewport.height }
+  } else {
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const s of shapes)
+      for (const ring of s.rings)
+        for (const p of ring.points) {
+          if (p.x < minX) minX = p.x
+          if (p.y < minY) minY = p.y
+          if (p.x > maxX) maxX = p.x
+          if (p.y > maxY) maxY = p.y
+        }
+    if (!Number.isFinite(minX)) return 0
+    bounds = { minX, minY, maxX, maxY }
+  }
+  const { x: offX, y: offY } = importOffset(bounds, profile.bed, opts.keepPosition)
+  // When wrapped in a bounded group, the group's own transform supplies (offX, offY); otherwise
+  // bake the offset directly into the path nodes.
+  const nodeOffX = hasFrame ? 0 : offX
+  const nodeOffY = hasFrame ? 0 : offY
 
   const specs = shapes
     .map((s) => {
       const contours: Contour[] = s.rings
         .map((ring) => ({
-          nodes: ring.points.map((p) => cornerNode(p.x + offX, p.y + offY)),
+          nodes: ring.points.map((p) => cornerNode(p.x + nodeOffX, p.y + nodeOffY)),
           closed: s.kind === 0 ? true : ring.closed,
         }))
         .filter((c) => c.nodes.length >= 2)
@@ -153,8 +194,17 @@ export function addSvgElements(bytes: Uint8Array, opts: SvgImportOptions): numbe
   // Stroke-only shapes collapse to one compound path per pen (fills stay individual).
   const merged = mergePathSpecsByPen(specs)
   if (!merged.length) return 0
-  // Collect the import into one collapsed group so a busy SVG doesn't flood the elements tree.
-  const group = merged.length > 1 ? { name: opts.groupName || 'SVG import' } : undefined
+  // Bounded SVG imports always stay in a frame-preserving group (even for 1 path); viewport-less
+  // SVGs only group when multiple elements were created.
+  const group = hasFrame
+    ? {
+        name: opts.groupName || 'SVG import',
+        transform: { x: offX, y: offY },
+        bounds: { w: viewport.width, h: viewport.height },
+      }
+    : merged.length > 1
+      ? { name: opts.groupName || 'SVG import' }
+      : undefined
   useDoc.getState().addElements(merged, group)
   return merged.length
 }

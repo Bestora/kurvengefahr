@@ -50,9 +50,9 @@ import {
   finishPenPath,
   type Pt,
 } from './drawing'
-import { place, localToPage, effectiveTransform } from '../core/pipeline/place'
-import { elementLocalGeometry } from '../core/pipeline/clipGeometry'
-import { generateLocal, isContainer } from '../elements/registry'
+import { localToPage, effectiveTransform } from '../core/pipeline/place'
+import { elementPageBounds as pageBoundsOf } from '../core/pipeline/clipGeometry'
+import { isContainer } from '../elements/registry'
 import { useNodeSelection, isNodeSelected, type NodeSel } from './nodeSelection'
 import { LONG_PRESS_MS, LONG_PRESS_SLOP_PX, LONG_PRESS_HAPTIC_MS, longPressed } from './longPress'
 import { useHover } from '../store/hover'
@@ -166,19 +166,21 @@ export function Canvas() {
     const { fitMode } = useViewport.getState()
     const { elements, selectedIds } = useDoc.getState()
     const targets =
-      fitMode === 'selection' ? elements.filter((e) => selectedIds.includes(e.id)) : elements
+      fitMode === 'selection'
+        ? elements.filter((e) => selectedIds.includes(e.id))
+        : elements.filter((e) => !e.parent || !elements.some((p) => p.id === e.parent && isContainer(p.type)))
     let x0 = Infinity
     let y0 = Infinity
     let x1 = -Infinity
     let y1 = -Infinity
-    for (const el of targets)
-      for (const s of place(generateLocal(el), el.transform))
-        for (const p of s.points) {
-          if (p.x < x0) x0 = p.x
-          if (p.y < y0) y0 = p.y
-          if (p.x > x1) x1 = p.x
-          if (p.y > y1) y1 = p.y
-        }
+    for (const el of targets) {
+      const b = elementPageBounds(el, elements)
+      if (!b) continue
+      x0 = Math.min(x0, b.x0)
+      y0 = Math.min(y0, b.y0)
+      x1 = Math.max(x1, b.x1)
+      y1 = Math.max(y1, b.y1)
+    }
     // Fit-all also includes the bed; an empty/selection-less request falls back to the bed.
     if (fitMode === 'all' || !Number.isFinite(x0)) {
       x0 = Math.min(Number.isFinite(x0) ? x0 : 0, 0)
@@ -611,21 +613,10 @@ export function Canvas() {
         for (const el of doc.elements) {
           if (el.hidden) continue // hidden elements aren't marquee-selectable (use the tree)
           // Container members are selected via their container, not individually; a container is
-          // bounded by its composed geometry (its own generateLocal is empty).
+          // bounded by its composed geometry + any declared viewport frame.
           if (el.parent && containerIds.has(el.parent)) continue
-          const local = isContainer(el.type) ? elementLocalGeometry(el, membersOf) : generateLocal(el)
-          let bx0 = Infinity
-          let by0 = Infinity
-          let bx1 = -Infinity
-          let by1 = -Infinity
-          for (const s of place(local, el.transform))
-            for (const pt of s.points) {
-              if (pt.x < bx0) bx0 = pt.x
-              if (pt.y < by0) by0 = pt.y
-              if (pt.x > bx1) bx1 = pt.x
-              if (pt.y > by1) by1 = pt.y
-            }
-          if (Number.isFinite(bx0) && bx0 <= x1 && bx1 >= x0 && by0 <= y1 && by1 >= y0) ids.push(el.id)
+          const b = pageBoundsOf(el, membersOf)
+          if (b && b.x0 <= x1 && b.x1 >= x0 && b.y0 <= y1 && b.y1 >= y0) ids.push(el.id)
         }
         doc.selectMany(ids)
       }
@@ -849,33 +840,15 @@ export function Canvas() {
   )
 }
 
-/** Page-space AABB of an element's placed geometry (container-aware), or null if it has no points.
- *  A container is bounded by its composed geometry; a member by its effective (page) transform. */
+/** Page-space AABB of an element's placed geometry + any declared viewport frame (container-aware). */
 function elementPageBounds(
   el: DocElement,
   elements: DocElement[],
 ): { x0: number; y0: number; x1: number; y1: number } | null {
-  let geom = generateLocal(el)
-  let t = el.transform
-  if (isContainer(el.type)) {
-    const m = new Map<string, DocElement[]>()
-    for (const e of elements) if (e.parent) m.set(e.parent, [...(m.get(e.parent) ?? []), e])
-    geom = elementLocalGeometry(el, m)
-  } else if (el.parent) {
-    t = effectiveTransform(el, new Map(elements.map((e) => [e.id, e])))
-  }
-  let x0 = Infinity
-  let y0 = Infinity
-  let x1 = -Infinity
-  let y1 = -Infinity
-  for (const s of place(geom, t))
-    for (const p of s.points) {
-      if (p.x < x0) x0 = p.x
-      if (p.y < y0) y0 = p.y
-      if (p.x > x1) x1 = p.x
-      if (p.y > y1) y1 = p.y
-    }
-  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null
+  const m = new Map<string, DocElement[]>()
+  for (const e of elements) if (e.parent) m.set(e.parent, [...(m.get(e.parent) ?? []), e])
+  const t = el.parent ? effectiveTransform(el, new Map(elements.map((e) => [e.id, e]))) : el.transform
+  return pageBoundsOf(el, m, t)
 }
 
 /** A dashed accent outline around the element hovered in the Elements tree, so it's obvious which

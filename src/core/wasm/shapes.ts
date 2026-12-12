@@ -157,15 +157,31 @@ export interface SvgImportShape {
   kind: number
 }
 
-/** Parse + flatten + (optionally) occlude an SVG into per-shape multi-contour geometry (in mm,
- *  scaled so the longest side is `targetSize`). Geometry only — pen/hatch mapping is done by the
- *  caller. `occlude` subtracts upper filled shapes from those beneath. */
+export interface SvgImportViewport {
+  /** Scaled SVG viewport width in mm (0 if invalid). */
+  width: number
+  /** Scaled SVG viewport height in mm (0 if invalid). */
+  height: number
+  /** True when the root `<svg>` declared a `viewBox`, `width`, or `height`. */
+  hasViewport: boolean
+  /** True when the root `<svg>` declared physical `width` or `height` (mm/cm/in/pt/pc). */
+  isPhysical: boolean
+}
+
+export interface SvgImportResult {
+  shapes: SvgImportShape[]
+  viewport: SvgImportViewport
+}
+
+/** Parse + flatten + clip + (optionally) occlude an SVG into per-shape multi-contour geometry (in
+ *  mm, scaled to `pxToMm` or so the viewport's longest side is `targetSize`). Geometry only —
+ *  pen/hatch mapping is done by the caller. `occlude` subtracts upper filled shapes from beneath. */
 export function importSvgRaw(
   bytes: Uint8Array,
   occlude: boolean,
   targetSize: number,
   pxToMm = 0,
-): SvgImportShape[] {
+): SvgImportResult {
   const res = import_svg(bytes, JSON.stringify({ occlude, target_size: targetSize, px_to_mm: pxToMm }))
   const xy = res.xy
   const ringStarts = res.ring_starts
@@ -174,7 +190,13 @@ export function importSvgRaw(
   const colors = res.colors
   const darkness = res.darkness
   const kind = res.kind
-  const out: SvgImportShape[] = []
+  const viewport: SvgImportViewport = {
+    width: res.viewport_w,
+    height: res.viewport_h,
+    hasViewport: res.has_viewport,
+    isPhysical: res.is_physical,
+  }
+  const shapes: SvgImportShape[] = []
   for (let s = 0; s < colors.length; s++) {
     const rings: SvgImportRing[] = []
     for (let r = shapeStarts[s]; r < shapeStarts[s + 1]; r++) {
@@ -182,10 +204,10 @@ export function importSvgRaw(
       for (let i = ringStarts[r]; i < ringStarts[r + 1]; i++) points.push({ x: xy[i * 2], y: xy[i * 2 + 1] })
       rings.push({ points, closed: ringClosed[r] !== 0 })
     }
-    out.push({ rings, rgb: colors[s], darkness: darkness[s], kind: kind[s] })
+    shapes.push({ rings, rgb: colors[s], darkness: darkness[s], kind: kind[s] })
   }
   res.free()
-  return out
+  return { shapes, viewport }
 }
 
 export interface DxfImportShape {

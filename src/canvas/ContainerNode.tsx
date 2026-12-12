@@ -4,10 +4,10 @@
 // resizing the container just moves the Group (no recompute per frame); it's recomputed only when the
 // member tree actually changes (tracked by a fingerprint).
 import { memo, useMemo } from 'react'
-import { Group } from 'react-konva'
+import { Group, Rect } from 'react-konva'
 import type { DocElement } from '../core/types'
 import { pressureEnabled } from '../core/types'
-import { generateLocal, isContainer } from '../elements/registry'
+import { generateLocal, getProvisionalExtent, isContainer } from '../elements/registry'
 import { elementLocalGeometry } from '../core/pipeline/clipGeometry'
 import { useDoc } from '../store/document'
 import { useUI } from '../store/ui'
@@ -104,11 +104,20 @@ function ContainerNodeImpl({ element, membersOf, pxPerMm, interactive = true, re
       {...(readOnly ? {} : handlers)}
       {...(readOnly ? {} : { onDblClick: onDbl, onDblTap: onDbl })}
     >
+      {/* Optional non-plotting viewport frame (e.g. an imported SVG's DIN A4 / viewBox bounds) so
+          the selection Transformer, rotation, and resize handles frame the whole document. */}
+      <ContainerBounds element={element} />
       {/* Container geometry already has each member's pressure baked in (place gain in
           group/clipLocalGeometry) and carries per-stroke pens → gain 1, per-stroke colours. */}
       <InkStrokes geom={geom} pxPerMm={pxPerMm} colorFor={colorFor} widthFor={widthFor} pressureOn={pressureOn} />
     </Group>
   )
+}
+
+function ContainerBounds({ element }: { element: DocElement }) {
+  const ext = getProvisionalExtent(element.type, element.params)
+  if (!ext || ext.w <= 0 || ext.h <= 0) return null
+  return <Rect x={0} y={0} width={ext.w} height={ext.h} listening={false} />
 }
 
 export const ContainerNode = memo(ContainerNodeImpl)

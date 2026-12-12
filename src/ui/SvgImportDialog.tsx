@@ -87,14 +87,15 @@ export function SvgImportDialog() {
       return null
     }
   }, [pending, opts.occlude, opts.targetSize, pxToMm])
-  const count = preview?.length ?? 0
-  const size = useMemo(() => {
-    if (!preview?.length) return null
+  const count = preview?.shapes.length ?? 0
+  const viewport = preview?.viewport ?? null
+  const artSize = useMemo(() => {
+    if (!preview?.shapes.length) return null
     let x0 = Infinity
     let y0 = Infinity
     let x1 = -Infinity
     let y1 = -Infinity
-    for (const s of preview)
+    for (const s of preview.shapes)
       for (const r of s.rings)
         for (const p of r.points) {
           if (p.x < x0) x0 = p.x
@@ -102,7 +103,7 @@ export function SvgImportDialog() {
           if (p.x > x1) x1 = p.x
           if (p.y > y1) y1 = p.y
         }
-    return { w: x1 - x0, h: y1 - y0 }
+    return Number.isFinite(x0) ? { w: x1 - x0, h: y1 - y0 } : null
   }, [preview])
 
   if (!pending) return null
@@ -135,7 +136,7 @@ export function SvgImportDialog() {
       {scaleMode === 'actual' && physical && (
         <p className="text-xs text-muted">Physical units detected — imported 1:1.</p>
       )}
-      {scaleMode === 'actual' && physical && (
+      {scaleMode === 'actual' && (
         <Check
           label="Keep original position"
           checked={opts.keepPosition}
@@ -183,7 +184,19 @@ export function SvgImportDialog() {
 
       <p className="mt-3 text-xs text-muted">
         {count > 0
-          ? `${count} shape${count === 1 ? '' : 's'}${size ? ` · ${size.w.toFixed(1)} × ${size.h.toFixed(1)} mm` : ''}`
+          ? (() => {
+              const base = `${count} shape${count === 1 ? '' : 's'}`
+              if (viewport && viewport.hasViewport && viewport.width > 0 && viewport.height > 0) {
+                const vpText = `${viewport.width.toFixed(1)} × ${viewport.height.toFixed(1)} mm`
+                const differs =
+                  artSize &&
+                  (Math.abs(artSize.w - viewport.width) > 0.2 || Math.abs(artSize.h - viewport.height) > 0.2)
+                return differs
+                  ? `${base} · ${vpText} (artwork ${artSize.w.toFixed(1)} × ${artSize.h.toFixed(1)} mm)`
+                  : `${base} · ${vpText}`
+              }
+              return artSize ? `${base} · ${artSize.w.toFixed(1)} × ${artSize.h.toFixed(1)} mm` : base
+            })()
           : 'No shapes found.'}
       </p>
       <div className="mt-4 flex justify-end gap-2">

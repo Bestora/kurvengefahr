@@ -9,9 +9,9 @@
 // members) and applies the element's own effect stack (Rust). So a member's effects apply inside its
 // container, then the container's effects apply over the combined result — a group/clip warp is one
 // coherent field. `elementLocalGeometry` is an alias for it.
-import type { DocElement, Geometry, Point } from '../types'
-import { generateLocal, getEffectCache, isMultiPen, setEffectCache } from '../../elements/registry'
-import { place } from './place'
+import type { DocElement, Geometry, Point, Transform } from '../types'
+import { generateLocal, getEffectCache, getProvisionalExtent, isContainer, isMultiPen, setEffectCache } from '../../elements/registry'
+import { applyMatrix, multiplyMatrix, place, transformToMatrix, type Matrix } from './place'
 import { clipToPolygon } from './clip'
 import { applyEffectsWasm } from '../wasm/effects'
 import { applyDash } from './dash'
@@ -119,4 +119,56 @@ export function clipLocalGeometry(clip: DocElement, membersOf: Map<string, DocEl
     out.push(...clipToPolygon(stamped, rings))
   }
   return out
+}
+
+export interface PageBounds {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+/** Page-space AABB of an element: combines its placed post-effect geometry with any declared
+ *  viewport/physical frame (`provisionalExtent`, e.g. SVG group bounds, raster box, 3D model box),
+ *  recursing into child frames for containers. Returns null only if an element has neither points
+ *  nor a frame. */
+export function elementPageBounds(
+  el: DocElement,
+  membersOf: Map<string, DocElement[]> = NO_MEMBERS,
+  pageTransform: Transform = el.transform,
+): PageBounds | null {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  const grow = (x: number, y: number) => {
+    if (x < x0) x0 = x
+    if (y < y0) y0 = y
+    if (x > x1) x1 = x
+    if (y > y1) y1 = y
+  }
+  const addExtent = (node: DocElement, m: Matrix) => {
+    const ext = getProvisionalExtent(node.type, node.params)
+    if (ext && ext.w > 0 && ext.h > 0) {
+      for (const pt of [
+        { x: 0, y: 0 },
+        { x: ext.w, y: 0 },
+        { x: ext.w, y: ext.h },
+        { x: 0, y: ext.h },
+      ]) {
+        const q = applyMatrix(m, pt)
+        grow(q.x, q.y)
+      }
+    }
+    if (isContainer(node.type)) {
+      for (const child of membersOf.get(node.id) ?? []) {
+        if (child.hidden || child.clipRole === 'mask') continue
+        addExtent(child, multiplyMatrix(m, transformToMatrix(child.transform)))
+      }
+    }
+  }
+  for (const s of place(elementLocalGeometry(el, membersOf), pageTransform))
+    for (const p of s.points) grow(p.x, p.y)
+  addExtent(el, transformToMatrix(pageTransform))
+  return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null
 }

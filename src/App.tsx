@@ -19,7 +19,8 @@ import { useShortcuts } from './ui/useShortcuts'
 import { useDoc } from './store/document'
 import { useUI } from './store/ui'
 import { syncGeneration } from './core/generation'
-import { addImageElement } from './canvas/importImage'
+import { addImageElement, importFile } from './canvas/importImage'
+import { useSvgImport } from './store/svgImport'
 import { serializeSelection, parseClipboard, pasteElements } from './store/clipboard'
 
 /** Copy / cut / paste through the **real system clipboard** (the native events are the only place
@@ -54,19 +55,32 @@ function useSystemClipboard() {
     }
     const onPaste = (e: ClipboardEvent) => {
       if (typing()) return
-      const els = parseClipboard(e.clipboardData?.getData('text/plain'))
+      const text = e.clipboardData?.getData('text/plain') ?? ''
+      const els = parseClipboard(text)
       const item = Array.from(e.clipboardData?.items ?? []).find(
         (it) => it.kind === 'file' && it.type.startsWith('image/'),
       )
       const file = item?.getAsFile() ?? null
-      if (!els && !file) return // nothing for us — let the browser handle it
+      const trimmed = text.trim()
+      const svgBody = trimmed
+        .replace(/^<\?xml[\s\S]*?\?>\s*/i, '')
+        .replace(/^(?:<!--[\s\S]*?-->\s*)+/, '')
+      const svgText = !els && !file && /^<svg\b/i.test(svgBody) && /<\/svg>\s*$/i.test(svgBody)
+      if (!els && !file && !svgText) return // nothing for us — let the browser handle it
       e.preventDefault()
       const ids = els ? pasteElements(els) : []
-      if (file)
-        void addImageElement(file).then((id) => {
-          // Select the pasted image alongside the pasted elements, not instead of them.
-          if (id) useDoc.getState().selectMany([...ids, id])
-        })
+      if (file) {
+        if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+          void importFile(file)
+        } else {
+          void addImageElement(file).then((id) => {
+            // Select the pasted image alongside the pasted elements, not instead of them.
+            if (id) useDoc.getState().selectMany([...ids, id])
+          })
+        }
+      } else if (svgText) {
+        useSvgImport.getState().open({ bytes: new TextEncoder().encode(trimmed), name: 'pasted.svg' })
+      }
     }
     window.addEventListener('copy', onCopy)
     window.addEventListener('cut', onCut)
