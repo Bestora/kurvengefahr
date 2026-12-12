@@ -935,7 +935,10 @@ mod tests {
             <rect x="50" y="20" width="50" height="20" fill="none" stroke="blue"/>
         </svg>"#;
         let px_to_mm = 25.4 / 96.0;
-        let r = import(svg, &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"));
+        let r = import(
+            svg,
+            &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"),
+        );
         assert!(r.inner.is_physical);
         assert!(r.inner.has_viewport);
         assert!((r.inner.viewport_w - 60.0).abs() < 0.05);
@@ -947,7 +950,10 @@ mod tests {
         // remainder must be open (not closed with a bogus chord along x=60).
         let blue_idx = r.inner.colors.iter().position(|&c| c == 0x0000ff).unwrap();
         let ring_idx = r.inner.shape_starts[blue_idx] as usize;
-        assert_eq!(r.inner.ring_closed[ring_idx], 0, "cut-open stroke stays open");
+        assert_eq!(
+            r.inner.ring_closed[ring_idx], 0,
+            "cut-open stroke stays open"
+        );
     }
 
     #[test]
@@ -956,9 +962,16 @@ mod tests {
             <rect x="0" y="0" width="100" height="50" fill="none" stroke="black"/>
         </svg>"#;
         let px_to_mm = 25.4 / 96.0;
-        let r = import(svg, &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"));
+        let r = import(
+            svg,
+            &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"),
+        );
         assert_eq!(r.inner.colors.len(), 1);
-        assert_eq!(r.inner.ring_closed, vec![1], "exact-border rect stays closed");
+        assert_eq!(
+            r.inner.ring_closed,
+            vec![1],
+            "exact-border rect stays closed"
+        );
         let (x0, y0, x1, y1) = bounds(&r);
         assert!(x0.abs() < 0.05 && y0.abs() < 0.05);
         assert!((x1 - 100.0).abs() < 0.05 && (y1 - 50.0).abs() < 0.05);
@@ -970,7 +983,8 @@ mod tests {
         let params = format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}");
 
         // Only width="100mm" given alongside viewBox="0 0 200 100" → 100 × 50 mm.
-        let w_only = br#"<svg width="100mm" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg">
+        let w_only =
+            br#"<svg width="100mm" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg">
             <rect x="0" y="0" width="200" height="100" fill="black"/>
         </svg>"#;
         let rw = import(w_only, &params);
@@ -981,7 +995,8 @@ mod tests {
         assert!((x1 - 100.0).abs() < 0.1 && (y1 - 50.0).abs() < 0.1);
 
         // Only height="50mm" given alongside viewBox="0 0 200 100" → 100 × 50 mm.
-        let h_only = br#"<svg height="50mm" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg">
+        let h_only =
+            br#"<svg height="50mm" viewBox="0 0 200 100" xmlns="http://www.w3.org/2000/svg">
             <rect x="0" y="0" width="200" height="100" fill="black"/>
         </svg>"#;
         let rh = import(h_only, &params);
@@ -998,9 +1013,15 @@ mod tests {
             <rect x="0" y="0" width="80" height="50" fill="black"/>
         </svg>"#;
         let px_to_mm = 25.4 / 96.0;
-        let rvis = import(vis, &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"));
+        let rvis = import(
+            vis,
+            &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"),
+        );
         let (_, _, x1, _) = bounds(&rvis);
-        assert!((x1 - 80.0).abs() < 0.1, "overflow=visible keeps shape past viewport");
+        assert!(
+            (x1 - 80.0).abs() < 0.1,
+            "overflow=visible keeps shape past viewport"
+        );
 
         // Nested <svg> establishes its own clipped viewport at x=10, y=10, w=30, h=20.
         let nested = br#"<svg width="100mm" height="100mm" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
@@ -1008,10 +1029,19 @@ mod tests {
                 <rect x="-10" y="-10" width="60" height="60" fill="black"/>
             </svg>
         </svg>"#;
-        let rn = import(nested, &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"));
+        let rn = import(
+            nested,
+            &format!("{{\"occlude\":false,\"px_to_mm\":{px_to_mm}}}"),
+        );
         let (x0, y0, x1, y1) = bounds(&rn);
-        assert!((x0 - 10.0).abs() < 0.1 && (y0 - 10.0).abs() < 0.1, "nested min: ({x0}, {y0})");
-        assert!((x1 - 40.0).abs() < 0.1 && (y1 - 30.0).abs() < 0.1, "nested max: ({x1}, {y1})");
+        assert!(
+            (x0 - 10.0).abs() < 0.1 && (y0 - 10.0).abs() < 0.1,
+            "nested min: ({x0}, {y0})"
+        );
+        assert!(
+            (x1 - 40.0).abs() < 0.1 && (y1 - 30.0).abs() < 0.1,
+            "nested max: ({x1}, {y1})"
+        );
     }
 
     #[test]
