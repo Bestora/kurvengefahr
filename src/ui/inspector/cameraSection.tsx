@@ -59,6 +59,8 @@ export function CameraRegistrationSection() {
           ? moveLayout(marks, { ...marks.square, [axis]: v })
           : { ...marks, [k]: { ...marks[k], [axis]: v } },
     })
+  const setKnifeOffset = (axis: 'x' | 'y', v: number) =>
+    rig.patch({ knifeOffset: { ...useCameraRig.getState().knifeOffset, [axis]: v } })
   const sheet = rig.sheet
   // The last sheet's mark positions say nothing about a sheet printed another way.
   const relayout = (m: MarkLayout, s = sheet) => rig.patch({ marks: m, sheet: s, lastMarks: null })
@@ -241,9 +243,9 @@ export function CameraRegistrationSection() {
       {reg.warning && <Banner variant="warn">{reg.warning}</Banner>}
 
       <Num label="Knife offset X (mm)" value={rig.knifeOffset.x} step={0.1}
-        onChange={(v) => rig.patch({ knifeOffset: { ...rig.knifeOffset, x: v } })} />
+        onChange={(v) => setKnifeOffset('x', v)} />
       <Num label="Knife offset Y (mm)" value={rig.knifeOffset.y} step={0.1}
-        onChange={(v) => rig.patch({ knifeOffset: { ...rig.knifeOffset, y: v } })} />
+        onChange={(v) => setKnifeOffset('y', v)} />
       <KnifeOffsetDiagram offset={rig.knifeOffset} />
       <p className="text-xs text-muted">
         Uses the jog axes: a positive X or Y shifts the cut the way the Jog +X / +Y button moves the head. If the

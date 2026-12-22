@@ -18,6 +18,16 @@ const decimalsOf = (step: number) => {
 /** Decimals to display for a field: 2 by default, more only if the step is finer. */
 const displayDecimals = (step: number) => Math.max(2, decimalsOf(step))
 
+/** Parse a user-typed decimal number, accepting both `.` and `,` as the decimal separator
+ *  (and Unicode minus `−`). Rejects strings with stray characters so `0,5` does not silently
+ *  parse as `0` like `parseFloat("0,5")` does. */
+export function parseNum(raw: string): number {
+  const s = raw.trim().replace(/\u2212/g, '-').replace(',', '.')
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return NaN
+  const n = Number(s)
+  return Object.is(n, -0) ? 0 : n
+}
+
 // A numeric field that uses `type="text"` so intermediate states ("-", "1.", "") survive while
 // typing (type="number" reports an empty value mid-typing, which clobbers negatives). It keeps
 // a local string while focused and only commits valid numbers; ArrowUp/Down step like a number
@@ -53,12 +63,13 @@ export function Num({
     return min !== undefined ? Math.max(min, v) : v
   }
   const commit = (raw: string) => {
-    const n = parseFloat(raw)
+    const n = parseNum(raw)
     if (Number.isFinite(n)) onChange(clampNum(n))
   }
 
   const stepBy = (dir: number) => {
-    const base = Number.isFinite(parseFloat(text)) ? parseFloat(text) : value
+    const parsed = parseNum(text)
+    const base = Number.isFinite(parsed) ? parsed : value
     const next = clampNum(Number(((Number.isFinite(base) ? base : 0) + dir * step).toFixed(6)))
     setText(String(next))
     onChange(next)
@@ -87,6 +98,15 @@ export function Num({
           } else if (e.key === 'ArrowDown') {
             e.preventDefault()
             stepBy(-1)
+          } else if (e.key === 'Enter') {
+            const n = parseNum(e.currentTarget.value)
+            if (Number.isFinite(n)) {
+              const clamped = clampNum(n)
+              onChange(clamped)
+              setText(display(clamped, dec))
+            } else {
+              setText(display(value, dec))
+            }
           }
         }}
       />
@@ -132,7 +152,7 @@ export function SliderNum({
     return hardMax ? Math.min(max, v) : v
   }
   const commit = (raw: string) => {
-    const n = parseFloat(raw)
+    const n = parseNum(raw)
     if (Number.isFinite(n)) onChange(clampNum(n))
   }
   const sliderVal = Math.min(max, Math.max(min, value))
@@ -206,7 +226,8 @@ export function PenWidthInput({
   }, [value, focused])
 
   const stepBy = (dir: number) => {
-    const base = Number.isFinite(parseFloat(text)) ? parseFloat(text) : value
+    const parsed = parseNum(text)
+    const base = Number.isFinite(parsed) ? parsed : value
     const next = Math.max(MIN_PEN_WIDTH_MM, Number(((Number.isFinite(base) ? base : value) + dir * step).toFixed(6)))
     setText(display(next))
     onChange(next)
@@ -226,7 +247,7 @@ export function PenWidthInput({
         onFocus={() => setFocused(true)}
         onBlur={(e) => {
           setFocused(false)
-          const n = parseFloat(e.target.value)
+          const n = parseNum(e.target.value)
           if (Number.isFinite(n) && n > 0) {
             const clamped = Math.max(MIN_PEN_WIDTH_MM, n)
             if (clamped !== value) onChange(clamped)
@@ -237,7 +258,7 @@ export function PenWidthInput({
         }}
         onChange={(e) => {
           setText(e.target.value)
-          const n = parseFloat(e.target.value)
+          const n = parseNum(e.target.value)
           if (Number.isFinite(n) && n >= MIN_PEN_WIDTH_MM) onChange(n)
         }}
         onKeyDown={(e) => {
