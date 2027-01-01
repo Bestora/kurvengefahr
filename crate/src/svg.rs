@@ -868,6 +868,61 @@ pub fn import(bytes: &[u8], params_json: &str) -> SvgImport {
     SvgImport { inner: out }
 }
 
+/// WASM handle for an import result. CSR layout: `ring_starts` (point units) slices `xy` into rings;
+/// `shape_starts` slices the rings into shapes; `colors`/`darkness`/`kind` are one-per-shape.
+#[wasm_bindgen]
+pub struct SvgImport {
+    inner: Out,
+}
+
+#[wasm_bindgen]
+impl SvgImport {
+    #[wasm_bindgen(getter)]
+    pub fn xy(&self) -> Vec<f32> {
+        self.inner.xy.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn ring_starts(&self) -> Vec<u32> {
+        self.inner.ring_starts.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn ring_closed(&self) -> Vec<u8> {
+        self.inner.ring_closed.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn shape_starts(&self) -> Vec<u32> {
+        self.inner.shape_starts.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn colors(&self) -> Vec<u32> {
+        self.inner.colors.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn darkness(&self) -> Vec<f32> {
+        self.inner.darkness.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn kind(&self) -> Vec<u8> {
+        self.inner.kind.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn viewport_w(&self) -> f32 {
+        self.inner.viewport_w
+    }
+    #[wasm_bindgen(getter)]
+    pub fn viewport_h(&self) -> f32 {
+        self.inner.viewport_h
+    }
+    #[wasm_bindgen(getter)]
+    pub fn is_physical(&self) -> bool {
+        self.inner.is_physical
+    }
+    #[wasm_bindgen(getter)]
+    pub fn has_viewport(&self) -> bool {
+        self.inner.has_viewport
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1067,60 +1122,5 @@ mod tests {
         assert!(rst.inner.is_physical);
         assert!((rst.inner.viewport_w - 80.0).abs() < 0.1);
         assert!((rst.inner.viewport_h - 40.0).abs() < 0.1);
-    }
-}
-
-/// WASM handle for an import result. CSR layout: `ring_starts` (point units) slices `xy` into rings;
-/// `shape_starts` slices the rings into shapes; `colors`/`darkness`/`kind` are one-per-shape.
-#[wasm_bindgen]
-pub struct SvgImport {
-    inner: Out,
-}
-
-#[wasm_bindgen]
-impl SvgImport {
-    #[wasm_bindgen(getter)]
-    pub fn xy(&self) -> Vec<f32> {
-        self.inner.xy.clone()
-    }
-    #[wasm_bindgen(getter)]
-    pub fn ring_starts(&self) -> Vec<u32> {
-        self.inner.ring_starts.clone()
-    }
-    #[wasm_bindgen(getter)]
-    pub fn ring_closed(&self) -> Vec<u8> {
-        self.inner.ring_closed.clone()
-    }
-    #[wasm_bindgen(getter)]
-    pub fn shape_starts(&self) -> Vec<u32> {
-        self.inner.shape_starts.clone()
-    }
-    #[wasm_bindgen(getter)]
-    pub fn colors(&self) -> Vec<u32> {
-        self.inner.colors.clone()
-    }
-    #[wasm_bindgen(getter)]
-    pub fn darkness(&self) -> Vec<f32> {
-        self.inner.darkness.clone()
-    }
-    #[wasm_bindgen(getter)]
-    pub fn kind(&self) -> Vec<u8> {
-        self.inner.kind.clone()
-    }
-    #[wasm_bindgen(getter)]
-    pub fn viewport_w(&self) -> f32 {
-        self.inner.viewport_w
-    }
-    #[wasm_bindgen(getter)]
-    pub fn viewport_h(&self) -> f32 {
-        self.inner.viewport_h
-    }
-    #[wasm_bindgen(getter)]
-    pub fn is_physical(&self) -> bool {
-        self.inner.is_physical
-    }
-    #[wasm_bindgen(getter)]
-    pub fn has_viewport(&self) -> bool {
-        self.inner.has_viewport
     }
 }
