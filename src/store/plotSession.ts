@@ -149,7 +149,7 @@ async function startWith(source?: Geometry): Promise<void> {
         message: 'The last measurement was used by a cut. Cut with it again? Only if the sheet has not moved.',
         confirmLabel: 'Cut again',
       }))
-    const cut = cutMap(rig, again ? rig.lastAffine : reg.affine)
+    const cut = cutMap(rig, again ? rig.lastAffine : reg.affine, profile)
     if (cut.error) {
       toast.error(cut.error)
       return
@@ -174,8 +174,8 @@ async function startWith(source?: Geometry): Promise<void> {
       if (out.kind !== 'gcode') toast.info('Nothing to plot — the page is empty.')
       return
     }
-    // The limit guards the camera bracket, so it only applies in registration mode.
-    if (out.kind === 'hpgl' && rig.mode === 'registration' && tapeBeyondSoftLimit(out.tape, rig.softLimitMm)) {
+    // The limit guards the camera bracket, so it applies in registration and scan modes.
+    if (out.kind === 'hpgl' && rig.mode !== 'manual' && tapeBeyondSoftLimit(out.tape, rig.softLimitMm)) {
       toast.error('The job reaches past the soft limit.')
       return
     }

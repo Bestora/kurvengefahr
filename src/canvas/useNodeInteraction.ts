@@ -9,7 +9,7 @@
 import { useRef } from 'react'
 import type Konva from 'konva'
 import type { DocElement, Transform } from '../core/types'
-import { applyScale, bakesScale } from '../elements/registry'
+import { applyScale, bakesScale, bakesScaleSign } from '../elements/registry'
 import { useDoc } from '../store/document'
 import { beginGesture, endGesture } from '../store/history'
 import { composeTransforms, effectiveTransform, invertTransform } from '../core/pipeline/place'
@@ -37,6 +37,24 @@ export interface NodeHandlers {
   onDragMove: (e: Konva.KonvaEventObject<DragEvent>) => void
   onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => void
   onTransformEnd: (e: Konva.KonvaEventObject<Event>) => void
+}
+
+/** Decide how a transform commit should handle `(sx, sy)` for an element type. When `applyScale`
+ *  only bakes magnitudes (e.g. raster, model, rect), negative signs stay on the transform so flips
+ *  aren't lost on resize/rotate. */
+export function resolveScaleCommit(
+  type: string,
+  sx: number,
+  sy: number,
+): { bake: boolean; nextSx: number; nextSy: number } {
+  if (!bakesScale(type)) return { bake: false, nextSx: sx, nextSy: sy }
+  const keepSign = !bakesScaleSign(type)
+  const nextSx = keepSign ? (sx < 0 ? -1 : 1) : 1
+  const nextSy = keepSign ? (sy < 0 ? -1 : 1) : 1
+  const magChanged = Math.abs(Math.abs(sx) - 1) > 1e-6 || Math.abs(Math.abs(sy) - 1) > 1e-6
+  const signNeedsBake = !keepSign && (sx < 0 || sy < 0)
+  if (magChanged || signNeedsBake) return { bake: true, nextSx, nextSy }
+  return { bake: false, nextSx: sx, nextSy: sy }
 }
 
 /** The effective page transform of a container member's *parent* (its container chain) — what to
@@ -84,14 +102,13 @@ export function useNodeInteraction(element: DocElement): NodeHandlers {
   const commitTop = (node: Konva.Node) => {
     const sx = node.scaleX()
     const sy = node.scaleY()
-    if (bakesScale(element.type) && (sx !== 1 || sy !== 1)) {
+    const { bake, nextSx, nextSy } = resolveScaleCommit(element.type, sx, sy)
+    if (bake) {
       setParams(element.id, applyScale(element.type, element.params, sx, sy))
-      node.scaleX(1)
-      node.scaleY(1)
-      setTransform(element.id, { x: node.x(), y: node.y(), rotation: node.rotation(), scaleX: 1, scaleY: 1 })
-    } else {
-      setTransform(element.id, { x: node.x(), y: node.y(), rotation: node.rotation(), scaleX: sx, scaleY: sy })
+      node.scaleX(nextSx)
+      node.scaleY(nextSy)
     }
+    setTransform(element.id, { x: node.x(), y: node.y(), rotation: node.rotation(), scaleX: nextSx, scaleY: nextSy })
   }
 
   const isMember = !!element.parent
@@ -158,7 +175,7 @@ export function useNodeInteraction(element: DocElement): NodeHandlers {
     },
     onDragEnd: (e) => {
       if (isMember) commitMember(e.target)
-      else commitTop(e.target)
+      else setTransform(element.id, { x: e.target.x(), y: e.target.y() })
       dragGesture = null
       endGesture()
       // Ensure hit-canvas redraws after Konva finishes tearing down the drag (sibling overlays

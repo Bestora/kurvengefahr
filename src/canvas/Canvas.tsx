@@ -37,6 +37,7 @@ import {
   regionKey,
 } from '../store/rasterRegions'
 import { RegistrationMarksLayer } from './RegistrationMarksLayer'
+import { ScanAreaLayer, ScanImageLayer } from './ScanOverlayLayer'
 import { FiducialLayer } from './FiducialLayer'
 import { SnapGrid } from './SnapLayer'
 import { useSnap } from '../store/snap'
@@ -686,6 +687,7 @@ export function Canvas() {
             shadowOpacity={0.08}
           />
           <SnapGrid />
+          <ScanImageLayer />
           {inaccessible.map((s, i) => (
             <Rect
               key={`noreach-${i}`}
@@ -729,6 +731,7 @@ export function Canvas() {
           {!previewActive && !drawing && <HoverHighlight pxPerMm={scale} />}
           {!previewActive && !drawing && <KeyHighlight pxPerMm={scale} />}
           <RegistrationMarksLayer pxPerMm={scale} />
+          <ScanAreaLayer pxPerMm={scale} />
           <FiducialLayer pxPerMm={scale} interactive={!previewActive && !spaceHeld && !drawing} />
           {marquee && (
             <Rect

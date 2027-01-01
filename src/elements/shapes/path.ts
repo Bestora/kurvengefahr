@@ -226,6 +226,7 @@ registerElement('path', {
     return { contours, hatch: sanitizeHatch(o.hatch) } as PathParams
   },
   // Baking scale into a path keeps the sign (a flip is valid geometry); handles scale too.
+  bakesScaleSign: true,
   applyScale: (p: PathParams, sx, sy) => ({
     ...p,
     contours: p.contours.map((c) => ({

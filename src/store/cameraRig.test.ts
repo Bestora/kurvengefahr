@@ -25,6 +25,20 @@ describe('loadRig', () => {
     expect(o.status === 'ok' && o.value.url).toBe('http://cam/capture')
   })
 
+  it('loads scan mode, per-machine lens distortion, and scan area safely', () => {
+    const o = loadRig({
+      schemaVersion: 4,
+      mode: 'scan',
+      distortionByMachine: { 'hpgl-1': { k1: -0.22, k2: 0.04 }, bad: { k1: 'nope', k2: 0 } },
+      scanArea: { x: 10, y: 20, width: 120, height: 80, overlap: 0.2 },
+    })
+    expect(o.status).toBe('ok')
+    if (o.status !== 'ok') return
+    expect(o.value.mode).toBe('scan')
+    expect(o.value.distortionByMachine).toEqual({ 'hpgl-1': { k1: -0.22, k2: 0.04 } })
+    expect(o.value.scanArea).toEqual({ x: 10, y: 20, width: 120, height: 80, overlap: 0.2 })
+  })
+
   it('drops a malformed camera matrix', () => {
     const o = loadRig({ cam: { m: [1, 2], w: 320, h: 240 } })
     expect(o.status === 'ok' && o.value.cam).toBeNull()
@@ -50,7 +64,7 @@ describe('loadRig', () => {
     expect(o.status === 'ok' && o.value.marks).toEqual({ square: { x: 1, y: 2 }, cornerX: { x: 3, y: 2 }, cornerY: { x: 1, y: 4 } })
   })
 
-  it('refuses a newer schema', () => expect(loadRig({ schemaVersion: 4 }).status).toBe('unsupported'))
+  it('refuses a newer schema', () => expect(loadRig({ schemaVersion: 5 }).status).toBe('unsupported'))
 })
 
 describe('useCameraRig', () => {

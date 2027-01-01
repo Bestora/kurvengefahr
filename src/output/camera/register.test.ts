@@ -112,6 +112,8 @@ const rig = (over: Partial<CameraRig> = {}): CameraRig => ({
   url: 'http://cam.local/capture',
   softLimitMm: LIMIT,
   cam,
+  distortionByMachine: {},
+  scanArea: { x: 0, y: 0, width: 100, height: 100, overlap: 0.15 },
   knifeOffset: { x: 0, y: 0 },
   marks: L,
   sheet: PROXIES_AT_HOME_SHEET,

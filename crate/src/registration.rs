@@ -261,6 +261,71 @@ pub fn fit_camera(du: &[f64; 4], dh: &[f64; 4]) -> Option<[f64; 4]> {
     ])
 }
 
+/// Apply radial Brown-Conrady lens undistortion to an RGBA frame using bilinear sampling.
+/// Normalized coordinates use half-diagonal `r_norm = hypot(w, h) / 2` centered at `(w/2, h/2)`
+/// so `r <= 1` everywhere including corners: `r_d = r_u * (1 + k1 * r_u^2 + k2 * r_u^4)`.
+/// Negative `k1` corrects barrel distortion. Pixels that map outside the source frame are
+/// written as transparent black `[0, 0, 0, 0]`.
+pub fn undistort_rgba(rgba: &[u8], w: usize, h: usize, k1: f64, k2: f64) -> Vec<u8> {
+    let expected = w * h * 4;
+    if w == 0 || h == 0 || rgba.len() < expected {
+        return vec![];
+    }
+    if k1.abs() < 1e-12 && k2.abs() < 1e-12 {
+        return rgba[..expected].to_vec();
+    }
+    let (cx, cy) = (w as f64 * 0.5, h as f64 * 0.5);
+    let r_norm = (w as f64).hypot(h as f64) * 0.5;
+    let inv_r = 1.0 / r_norm;
+    let max_x = (w - 1) as f64;
+    let max_y = (h - 1) as f64;
+    let mut out = vec![0u8; expected];
+
+    for y in 0..h {
+        let yn = (y as f64 + 0.5 - cy) * inv_r;
+        let yn2 = yn * yn;
+        let row = y * w * 4;
+        for x in 0..w {
+            let xn = (x as f64 + 0.5 - cx) * inv_r;
+            let r2 = xn * xn + yn2;
+            let factor = 1.0 + (k1 + k2 * r2) * r2;
+            let deriv = 1.0 + (3.0 * k1 + 5.0 * k2 * r2) * r2;
+            // Reject folded regions where radial mapping turns non-monotonic (extreme negative k1).
+            if factor <= 0.0 || deriv <= 0.0 {
+                continue;
+            }
+            let sx = cx + xn * factor * r_norm - 0.5;
+            let sy = cy + yn * factor * r_norm - 0.5;
+            if sx < 0.0 || sy < 0.0 || sx > max_x || sy > max_y {
+                continue;
+            }
+            let x0 = sx.floor() as usize;
+            let y0 = sy.floor() as usize;
+            let x1 = (x0 + 1).min(w - 1);
+            let y1 = (y0 + 1).min(h - 1);
+            let fx = sx - x0 as f64;
+            let fy = sy - y0 as f64;
+            let w00 = (1.0 - fx) * (1.0 - fy);
+            let w10 = fx * (1.0 - fy);
+            let w01 = (1.0 - fx) * fy;
+            let w11 = fx * fy;
+            let i00 = (y0 * w + x0) * 4;
+            let i10 = (y0 * w + x1) * 4;
+            let i01 = (y1 * w + x0) * 4;
+            let i11 = (y1 * w + x1) * 4;
+            let dst = row + x * 4;
+            for c in 0..4 {
+                let v = rgba[i00 + c] as f64 * w00
+                    + rgba[i10 + c] as f64 * w10
+                    + rgba[i01 + c] as f64 * w01
+                    + rgba[i11 + c] as f64 * w11;
+                out[dst + c] = v.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,6 +540,61 @@ mod tests {
         let got = fit_camera(&[a[0], a[1], b[0], b[1]], &[3.0, 0.0, 0.0, 3.0]).unwrap();
         for i in 0..4 {
             assert!((got[i] - j[i]).abs() < 1e-9, "coef {i}");
+        }
+    }
+
+    #[test]
+    fn undistort_rgba_identity_and_barrel_straightening() {
+        let (w, h) = (81, 61);
+        let orig = img(w, h, rotated_square(40.5, 30.5, 20.0, 0.0), white);
+        assert_eq!(undistort_rgba(&orig, w, h, 0.0, 0.0), orig);
+
+        // Synthesize a barrel-distorted image of a vertical line at x = 60.5 (k1 = -0.25):
+        // with half-diagonal normalization (r <= 1 everywhere), k1 = -0.25 is monotonic across
+        // the entire frame with no fold circle.
+        let k1 = -0.25;
+        let (cx, cy) = (w as f64 * 0.5, h as f64 * 0.5);
+        let r_norm = (w as f64).hypot(h as f64) * 0.5;
+        let mut distorted = vec![255u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let xd = (x as f64 + 0.5 - cx) / r_norm;
+                let yd = (y as f64 + 0.5 - cy) / r_norm;
+                let rd = xd.hypot(yd);
+                let mut ru = rd;
+                for _ in 0..8 {
+                    let f = ru * (1.0 + k1 * ru * ru) - rd;
+                    let df = 1.0 + 3.0 * k1 * ru * ru;
+                    if df.abs() < 1e-9 {
+                        break;
+                    }
+                    ru -= f / df;
+                }
+                let scale = if rd > 1e-9 { ru / rd } else { 1.0 };
+                let ux = cx + xd * scale * r_norm;
+                let dark = (ux - 60.5).abs() < 1.5;
+                let g = if dark { 20 } else { 255 };
+                let i = (y * w + x) * 4;
+                distorted[i..i + 4].copy_from_slice(&[g, g, g, 255]);
+            }
+        }
+        let rect = undistort_rgba(&distorted, w, h, k1, 0.0);
+        // Check that pixels near the top (y=10) and center (y=30) both land back on x=60.5.
+        for &y in &[10usize, 30, 50] {
+            let mut sum_w = 0.0;
+            let mut sum_x = 0.0;
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                if rect[i + 3] == 0 {
+                    continue;
+                }
+                let dark = 255.0 - rect[i] as f64;
+                sum_w += dark;
+                sum_x += dark * (x as f64 + 0.5);
+            }
+            assert!(sum_w > 0.0, "row {y} has dark line");
+            let mean_x = sum_x / sum_w;
+            assert!((mean_x - 60.5).abs() < 0.5, "row {y} mean_x={mean_x}");
         }
     }
 }

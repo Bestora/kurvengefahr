@@ -220,3 +220,19 @@ far corner is still measured.
 - Camera settings are stored per browser, not in the document.
 - Holographic and glitter stock work, but the marks need contrast: print them solid black, and
   keep strong reflections off the marks.
+
+### Scan mode and lens distortion
+
+Switch *Mode* to *Scan mode* to sweep the camera across a rectangular area of the workplace (page
+mm: *Scan X*, *Scan Y*, *Width*, *Height*, and *Overlap %*) and stitch the frames into one image
+displayed underneath your artwork on the canvas.
+
+- Uses the same camera URL, calibration, jog pad, knife offset, and soft limit as *Registration
+  mode*, without sheet measuring or registration mark searching.
+- The configured scan region is outlined in blue on the canvas before scanning, and the stitched
+  image updates live after each captured tile.
+- **Lens distortion correction** lives in both *Registration mode* and *Scan mode* under *Lens
+  distortion* and is saved per machine profile in browser storage. Adjust `k1` / `k2` with the
+  optional reference grid enabled until straight lines look straight, or run *Auto-calibrate lens*
+  over the square mark to fit `k1` and the camera matrix automatically. Negative `k1` corrects
+  barrel distortion.

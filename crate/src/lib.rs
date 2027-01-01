@@ -377,6 +377,12 @@ pub fn fit_camera(du: &[f64], dh: &[f64]) -> Vec<f64> {
     }
 }
 
+/// Apply radial Brown-Conrady lens undistortion to an RGBA frame.
+#[wasm_bindgen]
+pub fn undistort_rgba(rgba: &[u8], width: u32, height: u32, k1: f64, k2: f64) -> Vec<u8> {
+    registration::undistort_rgba(rgba, width as usize, height as usize, k1, k2)
+}
+
 /// Split the cubic between two path nodes at `t` (de Casteljau) for inserting a node mid-segment.
 /// See `shapes::split_cubic`; returns 10 floats `[Sx,Sy, aHoutX,aHoutY, mHinX,mHinY, mHoutX,mHoutY,
 /// bHinX,bHinY]`.

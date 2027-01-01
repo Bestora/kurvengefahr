@@ -1,6 +1,6 @@
 // Synchronous TS wrappers over the Rust camera-registration exports (mark detection, frame
 // difference, 3-point affine + decomposition, camera-matrix fit). See crate/src/registration.rs.
-import { find_marks, frame_diff, solve_affine, affine_strain, fit_camera } from './index'
+import { find_marks, frame_diff, solve_affine, affine_strain, fit_camera, undistort_rgba } from './index'
 
 export type Pt = { x: number; y: number }
 /** `x' = a·x + b·y + c`, `y' = d·x + e·y + f`. */
@@ -57,4 +57,9 @@ export function affineStrain(m: Affine): {
 export function fitCamera(du: [Pt, Pt], dh: [Pt, Pt]): CamMatrix | null {
   const r = fit_camera(flat(du), flat(dh))
   return r.length === 4 ? (Array.from(r) as CamMatrix) : null
+}
+
+/** Apply radial Brown-Conrady lens undistortion to an RGBA frame. */
+export function undistortRgba(rgba: Uint8Array, w: number, h: number, k1: number, k2: number): Uint8Array {
+  return undistort_rgba(rgba, w, h, k1, k2)
 }

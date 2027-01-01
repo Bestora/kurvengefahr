@@ -16,6 +16,8 @@ export interface RigIO {
   /** Rejects on abort (the store's AbortSignal) and with SoftLimitError. */
   moveTo(p: Pt): Promise<void>
   capture(): Promise<Frame>
+  /** Raw (un-undistorted) frame for lens distortion fitting and stitching; defaults to `capture`. */
+  captureRaw?(): Promise<Frame>
   detect(f: Frame, mmPerPx: number): Detected[]
   diff(a: Frame, b: Frame): number
   sleep(ms: number): Promise<void>

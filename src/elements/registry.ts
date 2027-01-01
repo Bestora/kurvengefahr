@@ -34,6 +34,10 @@ interface ElementType {
    *  edits real dimensions instead of leaving a residual transform scale. Types without this keep
    *  the scale in their transform (e.g. handwriting scales its ink). */
   applyScale?: (params: any, sx: number, sy: number) => unknown
+  /** True when `applyScale` bakes the *sign* of `sx`/`sy` into the geometry (e.g. path nodes),
+   *  so the element's transform scale resets to `(1, 1)`. False/omitted when `applyScale` uses
+   *  `Math.abs` (e.g. raster, model, rect), so flip signs must remain on the transform. */
+  bakesScaleSign?: boolean
   /** Natively multi-colour: the generator assigns per-stroke `pen`s itself, so concatenation must
    *  NOT stamp the element's single `pen` over them (logo; also containers, whose members carry
    *  their own pens). */
@@ -104,6 +108,11 @@ export function sanitizeParams(type: string, raw: unknown): unknown {
 /** Whether this type bakes transform-scale into its params (vs keeping it in the transform). */
 export function bakesScale(type: string): boolean {
   return !!types.get(type)?.applyScale
+}
+
+/** Whether this type's `applyScale` absorbs negative signs (reflections) into its params. */
+export function bakesScaleSign(type: string): boolean {
+  return !!types.get(type)?.bakesScaleSign
 }
 
 /** Whether this type assigns per-stroke pens itself (so concatenation leaves its pens untouched). */

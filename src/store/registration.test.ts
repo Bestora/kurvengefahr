@@ -43,6 +43,15 @@ describe('cutMap', () => {
     expect(cutMap({ mode: 'registration', knifeOffset: { x: 0, y: 0 } }, null).error).toMatch(/measure/i))
   it('cutMap adds the knife offset', () =>
     expect(cutMap({ mode: 'registration', knifeOffset: { x: 0.2, y: -0.1 } }, [1, 0, 5, 0, 1, 7]).map).toEqual([1, 0, 5.2, 0, 1, 6.9]))
+  it('cutMap applies the knife offset over the origin flip in scan mode', () => {
+    expect(cutMap({ mode: 'scan', knifeOffset: { x: 0, y: 0 } }, null, HPGL_CUTTER)).toEqual({ map: null, error: null })
+    expect(
+      cutMap({ mode: 'scan', knifeOffset: { x: 1.5, y: -0.5 } }, null, { origin: 'bottom-left', bed: { width: 200, height: 300 } }),
+    ).toEqual({ map: [1, 0, 1.5, 0, -1, 299.5], error: null })
+    expect(
+      cutMap({ mode: 'scan', knifeOffset: { x: 1.5, y: -0.5 } }, null, { origin: 'top-left', bed: { width: 200, height: 300 } }),
+    ).toEqual({ map: [1, 0, 1.5, 0, 1, -0.5], error: null })
+  })
 })
 
 describe('cutting with a registration', () => {
