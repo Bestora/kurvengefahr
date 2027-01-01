@@ -1,6 +1,6 @@
 // Where the printed registration marks are expected on the page (the rig's mark layout, page mm):
 // a 6 mm square outline at the square mark, 4 mm crosses at the two corner marks. Only with an
-// HP-GL profile and a camera URL. Display only; strokes are screen-constant (divided by px-per-mm).
+// HP-GL profile in registration mode. Display only; strokes are screen-constant (divided by px-per-mm).
 import { Group, Line, Rect } from 'react-konva'
 import { useDoc } from '../store/document'
 import { useCameraRig } from '../store/cameraRig'
@@ -11,9 +11,9 @@ const CROSS_MM = 4
 
 export function RegistrationMarksLayer({ pxPerMm }: { pxPerMm: number }) {
   const hpgl = useDoc((s) => s.profile.kind === 'hpgl')
-  const url = useCameraRig((s) => s.url)
+  const registrationMode = useCameraRig((s) => s.mode === 'registration')
   const marks = useCameraRig((s) => s.marks)
-  if (!hpgl || !url) return null
+  if (!hpgl || !registrationMode) return null
 
   const sw = 1 / pxPerMm
   const h = CROSS_MM / 2

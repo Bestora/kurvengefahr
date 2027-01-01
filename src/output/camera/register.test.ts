@@ -108,6 +108,7 @@ function sheet(m: Affine, l: MarkLayout = L) {
 }
 
 const rig = (over: Partial<CameraRig> = {}): CameraRig => ({
+  mode: 'registration',
   url: 'http://cam.local/capture',
   softLimitMm: LIMIT,
   cam,

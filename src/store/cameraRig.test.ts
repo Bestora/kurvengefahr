@@ -6,13 +6,23 @@ describe('loadRig', () => {
   it('falls back to defaults for garbage', () =>
     expect(loadRig('nope')).toEqual({ status: 'invalid', message: expect.any(String) }))
 
-  it('backfills missing fields', () => {
+  it('backfills missing fields and infers mode from url on older schemas', () => {
     const o = loadRig({ schemaVersion: 1, url: 'http://cam/capture' })
+    expect(o.status === 'ok' && o.value.mode).toBe('registration')
     expect(o.status === 'ok' && o.value.url).toBe('http://cam/capture')
     expect(o.status === 'ok' && o.value.softLimitMm).toBe(490.75)
     expect(o.status === 'ok' && o.value.marks).toEqual(PROXIES_AT_HOME_MARKS)
     expect(o.status === 'ok' && o.value.sheet).toEqual({ width: 297, height: 210 })
     expect(o.status === 'ok' && o.value.lastAffine).toBeNull()
+
+    const empty = loadRig({ schemaVersion: 2, url: '' })
+    expect(empty.status === 'ok' && empty.value.mode).toBe('manual')
+  })
+
+  it('preserves explicit manual mode even when a camera URL is saved', () => {
+    const o = loadRig({ schemaVersion: 3, mode: 'manual', url: 'http://cam/capture' })
+    expect(o.status === 'ok' && o.value.mode).toBe('manual')
+    expect(o.status === 'ok' && o.value.url).toBe('http://cam/capture')
   })
 
   it('drops a malformed camera matrix', () => {
@@ -40,7 +50,7 @@ describe('loadRig', () => {
     expect(o.status === 'ok' && o.value.marks).toEqual({ square: { x: 1, y: 2 }, cornerX: { x: 3, y: 2 }, cornerY: { x: 1, y: 4 } })
   })
 
-  it('refuses a newer schema', () => expect(loadRig({ schemaVersion: 3 }).status).toBe('unsupported'))
+  it('refuses a newer schema', () => expect(loadRig({ schemaVersion: 4 }).status).toBe('unsupported'))
 })
 
 describe('useCameraRig', () => {

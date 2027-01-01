@@ -142,7 +142,7 @@ async function startWith(source?: Geometry): Promise<void> {
     // A cut used the measurement up; the same sheet, still loaded, may be cut again with it.
     const again =
       !reg.affine &&
-      !!rig.url &&
+      rig.mode === 'registration' &&
       !!rig.lastAffine &&
       (await confirmDialog({
         title: 'Cut again?',
@@ -174,8 +174,8 @@ async function startWith(source?: Geometry): Promise<void> {
       if (out.kind !== 'gcode') toast.info('Nothing to plot — the page is empty.')
       return
     }
-    // The limit guards the camera bracket, so it only applies with the camera rig on.
-    if (out.kind === 'hpgl' && rig.url && tapeBeyondSoftLimit(out.tape, rig.softLimitMm)) {
+    // The limit guards the camera bracket, so it only applies in registration mode.
+    if (out.kind === 'hpgl' && rig.mode === 'registration' && tapeBeyondSoftLimit(out.tape, rig.softLimitMm)) {
       toast.error('The job reaches past the soft limit.')
       return
     }

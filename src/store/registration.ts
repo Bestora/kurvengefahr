@@ -50,12 +50,12 @@ interface RegistrationStore {
   consume(): void
 }
 
-/** The cut's page -> machine map: the registration plus the knife offset. No camera URL = a plain plot. */
+/** The cut's page -> machine map: the registration plus the knife offset. Manual mode = plain plot. */
 export function cutMap(
-  rig: Pick<CameraRig, 'url' | 'knifeOffset'>,
+  rig: Pick<CameraRig, 'mode' | 'knifeOffset'>,
   affine: Affine | null,
 ): { map: Affine | null; error: string | null } {
-  if (!rig.url) return { map: null, error: null }
+  if (rig.mode !== 'registration') return { map: null, error: null }
   if (!affine) return { map: null, error: 'Measure the sheet first.' }
   return { map: withOffset(affine, rig.knifeOffset), error: null }
 }
@@ -75,7 +75,7 @@ export function headHold(): HeadHold {
   // Plain Error, not RegistrationError: registerSheet's fast path would swallow it and search on.
   if (!link || profile.kind !== 'hpgl') throw new Error('Connect the HP-GL cutter first.')
   const rig = useCameraRig.getState()
-  const limit = rig.url ? rig.softLimitMm : null
+  const limit = rig.mode === 'registration' ? rig.softLimitMm : null
   if (hold && link === holdLink && limit === holdLimit) return hold
   hold?.stop()
   if (link !== holdLink) link.onDisconnect(() => linkGone(link))

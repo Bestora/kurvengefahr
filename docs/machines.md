@@ -152,14 +152,16 @@ with live streaming only.
 
 **One-time setup** (Machine tab, *Camera registration*)
 
-1. Enter the *Camera URL*.
-2. Set the *Soft limit*: the furthest carriage travel with the camera fitted. It applies to camera
-   moves and to cut jobs, and only while a camera URL is set.
-3. Before the first search, check the carriage direction: *Jog* +Y must move the head left.
-4. Load a printed sheet and press *Calibrate camera*. It uses the square under the camera, or
+1. Set *Mode* to *Registration mode* (all camera controls, calibration, offsets, and mark layout
+   settings are hidden in *Manual mode*).
+2. Enter the *Camera URL*.
+3. Set the *Soft limit*: the furthest carriage travel with the camera fitted. It applies to camera
+   moves and to cut jobs, and only in *Registration mode*.
+4. Before the first search, check the carriage direction: *Jog* +Y must move the head left.
+5. Load a printed sheet and press *Calibrate camera*. It uses the square under the camera, or
    sweeps along the carriage in rows to find it, then moves 3 mm along X and Y to learn the camera
    scale. You can skip this step: *Measure sheet* calibrates first when there is no calibration.
-5. Set the *Mark layout* if your print differs from the Proxies at Home sheet. The picture shows
+6. Set the *Mark layout* if your print differs from the Proxies at Home sheet. The picture shows
    the printed sheet with the square and the two corner marks. Click the sheet corner where your
    print has the square: the layout flips across the sheet. *Rotate 90°* turns sheet and marks a
    quarter turn, for a sheet printed the other way up (the long side of the marks becomes the
@@ -172,8 +174,9 @@ with live streaming only.
    small is then measured at its real scale and cut to match it. When the positions match no
    inset, the panel says so.
 
-With a camera URL set, every live HP-GL cut is refused until the sheet is measured. Clear the URL
-for plain plotting. Recalibrate after moving the camera or changing its resolution.
+In *Registration mode*, every live HP-GL cut is refused until the sheet is measured. Switch back to
+*Manual mode* for plain plotting (your saved camera URL and calibration settings are kept).
+Recalibrate after moving the camera or changing its resolution.
 
 While calibrating or measuring, the section lists each step (where it looks, what it found, why a
 mark was skipped) and ends with the result or the reason it stopped. A map of the cutter, seen

@@ -8,7 +8,10 @@ import type { Affine, CamMatrix, Pt } from '../core/wasm/registration'
 import type { Outcome } from './persistence/schema'
 
 export const CAMERA_RIG_KEY = 'kg-camera-rig'
-export const CURRENT_RIG_SCHEMA = 2
+export const CURRENT_RIG_SCHEMA = 3
+
+/** Explicit cutter positioning mode: manual (plain plotting) or camera registration. */
+export type CameraMode = 'manual' | 'registration'
 
 /** px->mm calibration; only valid for this image size. */
 export interface CamCal {
@@ -18,7 +21,7 @@ export interface CamCal {
 }
 
 export interface CameraRig {
-  /** '' = feature off. */
+  mode: CameraMode
   url: string
   softLimitMm: number
   cam: CamCal | null
@@ -33,6 +36,7 @@ export interface CameraRig {
 }
 
 const DEFAULTS: CameraRig = {
+  mode: 'manual',
   url: '',
   softLimitMm: 490.75,
   cam: null,
@@ -71,10 +75,19 @@ export function loadRig(raw: unknown): Outcome<CameraRig> {
   if (version > CURRENT_RIG_SCHEMA) {
     return { status: 'unsupported', message: `Camera rig settings use schema ${version}, newer than ${CURRENT_RIG_SCHEMA}.` }
   }
+  const url = typeof raw.url === 'string' ? raw.url : DEFAULTS.url
+  // Schemas 1-2 had no explicit mode: infer from whether a camera URL was set.
+  const mode: CameraMode =
+    raw.mode === 'manual' || raw.mode === 'registration'
+      ? raw.mode
+      : url
+        ? 'registration'
+        : DEFAULTS.mode
   return {
     status: 'ok',
     value: {
-      url: typeof raw.url === 'string' ? raw.url : DEFAULTS.url,
+      mode,
+      url,
       softLimitMm: fin(raw.softLimitMm) ? raw.softLimitMm : DEFAULTS.softLimitMm,
       cam: camCal(raw.cam),
       knifeOffset: pt(raw.knifeOffset) ?? DEFAULTS.knifeOffset,

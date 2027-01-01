@@ -33,16 +33,16 @@ beforeAll(async () => {
       { id: 'r', type: 'rect', transform: { ...IDENTITY_TRANSFORM, x: 30, y: 30 }, params: defaultRectParams(20, 10), pen: 0 },
     ],
   })
-  useCameraRig.getState().patch({ url: 'http://c' })
+  useCameraRig.getState().patch({ mode: 'registration', url: 'http://c' })
 })
 
 describe('cutMap', () => {
-  it('cutMap passes plain plots through when the camera is off', () =>
-    expect(cutMap({ url: '', knifeOffset: { x: 0, y: 0 } }, null)).toEqual({ map: null, error: null }))
-  it('cutMap demands a measured sheet when the camera is on', () =>
-    expect(cutMap({ url: 'http://c', knifeOffset: { x: 0, y: 0 } }, null).error).toMatch(/measure/i))
+  it('cutMap passes plain plots through in manual mode', () =>
+    expect(cutMap({ mode: 'manual', knifeOffset: { x: 0, y: 0 } }, null)).toEqual({ map: null, error: null }))
+  it('cutMap demands a measured sheet in registration mode', () =>
+    expect(cutMap({ mode: 'registration', knifeOffset: { x: 0, y: 0 } }, null).error).toMatch(/measure/i))
   it('cutMap adds the knife offset', () =>
-    expect(cutMap({ url: 'http://c', knifeOffset: { x: 0.2, y: -0.1 } }, [1, 0, 5, 0, 1, 7]).map).toEqual([1, 0, 5.2, 0, 1, 6.9]))
+    expect(cutMap({ mode: 'registration', knifeOffset: { x: 0.2, y: -0.1 } }, [1, 0, 5, 0, 1, 7]).map).toEqual([1, 0, 5.2, 0, 1, 6.9]))
 })
 
 describe('cutting with a registration', () => {
@@ -69,11 +69,11 @@ describe('cutting with a registration', () => {
     expect(useRegistration.getState().affine).toEqual(affine)
   })
 
-  it('a full job with the camera off still consumes a measured registration', async () => {
-    useCameraRig.getState().patch({ url: '' })
+  it('a full job in manual mode still consumes a measured registration', async () => {
+    useCameraRig.getState().patch({ mode: 'manual' })
     useRegistration.setState({ phase: 'ready', affine })
     await usePlotSession.getState().start()
-    useCameraRig.getState().patch({ url: 'http://c' })
+    useCameraRig.getState().patch({ mode: 'registration' })
     expect(useRegistration.getState().affine).toBeNull()
   })
 })
