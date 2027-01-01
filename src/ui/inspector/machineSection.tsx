@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Printer,
   Cable,
+  Bluetooth,
 } from 'lucide-react'
 import { useDoc } from '../../store/document'
 import { confirmDialog, confirmLaser, promptDialog } from '../../store/dialogs'
@@ -826,30 +827,40 @@ function LaserSection({ profile }: { profile: GrblProfile }) {
   )
 }
 
-/** Web Serial connection to the machine (EBB or GRBL board, or an HP-GL device). Grants persist per-origin: once
- *  connected here, the toolbar's Plot button re-arms automatically on future visits (the store
- *  re-opens granted ports without a prompt). */
+/** Direct connection to the machine (EBB, GRBL, or HP-GL) over Web Serial or Web Bluetooth (BLE).
+ *  Web Serial grants persist per-origin so the toolbar's Plot button re-arms automatically on
+ *  future visits; Web Bluetooth connects on explicit user gesture. */
 function SerialDeviceSection({ profile }: { profile: AxidrawProfile | GrblProfile | HpglProfile }) {
   const supported = useSerial((s) => s.supported)
+  const bleSupported = useSerial((s) => s.bleSupported)
   const connected = useSerial((s) => s.connected)
   const connecting = useSerial((s) => s.connecting)
+  const connectingVia = useSerial((s) => s.connectingVia)
   const version = useSerial((s) => s.version)
+  const deviceName = useSerial((s) => s.deviceName)
   const setProfile = useDoc((s) => s.setProfile)
   const kind: SerialKind = profile.kind
   const baudRate = profile.kind === 'axidraw' ? undefined : profile.baudRate
   const flowControl = profile.kind === 'hpgl' ? profile.flowControl : undefined
   const machine = profile.kind === 'axidraw' ? 'AxiDraw' : 'plotter'
 
-  // Re-open an already-granted port whenever the section (re)opens (no prompt).
+  // Re-open an already-granted Web Serial port whenever the section (re)opens (no prompt).
   useEffect(() => {
     void useSerial.getState().probe(kind, { baudRate, flowControl })
   }, [kind, baudRate, flowControl])
 
-  const connect = async () => {
+  const connectSerial = async () => {
     await useSerial.getState().connect(kind, { baudRate, flowControl })
     // The binding's presence marks the profile as plotting over Web Serial.
-    if (useSerial.getState().connected && !profile.device) {
+    if (useSerial.getState().connected && profile.device?.transport !== 'webserial') {
       setProfile({ device: { transport: 'webserial' } })
+    }
+  }
+
+  const connectBluetooth = async () => {
+    await useSerial.getState().connectBluetooth(kind)
+    if (useSerial.getState().connected && profile.device?.transport !== 'webbluetooth') {
+      setProfile({ device: { transport: 'webbluetooth' } })
     }
   }
 
@@ -864,32 +875,61 @@ function SerialDeviceSection({ profile }: { profile: AxidrawProfile | GrblProfil
           flush
           title={
             profile.kind === 'axidraw'
-              ? "Plot over USB (Web Serial) to the AxiDraw's EBB board."
+              ? "Plot over USB (Web Serial) or Bluetooth LE to the AxiDraw's EBB board."
               : profile.kind === 'grbl'
-                ? 'Stream over USB (Web Serial) to the GRBL board.'
-                : 'Stream HP-GL over USB or a serial adapter (Web Serial). The cutter must show up as a serial port.'
+                ? 'Stream over USB (Web Serial) or Bluetooth LE to the GRBL board.'
+                : 'Stream HP-GL over USB, serial adapter (Web Serial), or Bluetooth LE.'
           }
         >
           Machine connection
         </SectionTitle>
         <StatusBadge
-          text={connected ? (firmware ?? 'Connected') : connecting ? 'connecting…' : 'Disconnected'}
+          text={connected ? (firmware ?? deviceName ?? 'Connected') : connecting ? 'connecting…' : 'Disconnected'}
           color={connected ? 'bg-emerald-500' : connecting ? 'bg-zinc-400' : 'bg-accent-solid'}
         />
       </div>
-      {!supported ? (
+      {!supported && !bleSupported ? (
         <Banner>
-          This browser can’t open USB serial ports (no Web Serial support) — use a browser that
-          has it to plot directly.
+          This browser can’t open serial ports or Bluetooth LE devices (no Web Serial or Web
+          Bluetooth support) — use a browser that has one to plot directly.
         </Banner>
       ) : connected ? (
         <Button className="w-full" onClick={() => void useSerial.getState().disconnect()}>
           Disconnect
         </Button>
       ) : (
-        <Button className="w-full" disabled={connecting} onClick={() => void connect()}>
-          <Cable size={15} /> {connecting ? 'Connecting…' : `Connect ${machine}…`}
-        </Button>
+        <div className="space-y-2">
+          {supported && (
+            <Button
+              className="w-full"
+              disabled={connecting}
+              onClick={() => void connectSerial()}
+              title="Connect over USB or Bluetooth Classic (SPP) via Web Serial"
+            >
+              <Cable size={15} /> {connectingVia === 'webserial' ? 'Connecting…' : `Connect ${machine}…`}
+            </Button>
+          )}
+          <div>
+            <Button
+              className="w-full"
+              disabled={connecting || !bleSupported}
+              onClick={() => void connectBluetooth()}
+              title={
+                bleSupported
+                  ? 'Connect to a Bluetooth Low Energy (BLE) plotter via Web Bluetooth'
+                  : 'Web Bluetooth is unavailable or disabled in this browser'
+              }
+            >
+              <Bluetooth size={15} />{' '}
+              {connectingVia === 'webbluetooth' ? 'Connecting…' : 'Connect via Bluetooth (BLE)…'}
+            </Button>
+            <p className="mt-1 text-xs text-muted">
+              {bleSupported
+                ? 'For Bluetooth Low Energy (BLE) devices — Web Serial only sees USB and Bluetooth Classic (SPP).'
+                : 'For Bluetooth Low Energy (BLE) devices — Web Bluetooth is disabled or unsupported in this browser.'}
+            </p>
+          </div>
+        </div>
       )}
     </>
   )

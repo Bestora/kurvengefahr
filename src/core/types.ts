@@ -233,11 +233,17 @@ export type MachineKind = 'prusa' | 'axidraw' | 'grbl' | 'hpgl'
 export type PrusaLinkBinding = { transport: 'prusalink'; printerId: string; printerName: string }
 
 /** Web Serial grants have no stable id — the binding's presence just means "this profile plots
- *  over Web Serial to an EBB board". The live `SerialPort` lives in the serial store, never here. */
+ *  over Web Serial". The live `SerialPort` lives in the serial store, never here. */
 export type WebSerialBinding = { transport: 'webserial' }
 
+/** Web Bluetooth (BLE) grants likewise keep the live GATT link in the serial store. */
+export type WebBluetoothBinding = { transport: 'webbluetooth' }
+
+/** Live direct-stream binding (USB/SPP via Web Serial or BLE via Web Bluetooth). */
+export type DirectDeviceBinding = WebSerialBinding | WebBluetoothBinding
+
 /** Optional binding to a *physical* device this profile plots to, discriminated by transport. */
-export type DeviceBinding = PrusaLinkBinding | WebSerialBinding
+export type DeviceBinding = PrusaLinkBinding | DirectDeviceBinding
 
 /** Fields every machine kind shares. `origin` lives here so the page→machine transform, drawable
  *  region and status readout stay kind-agnostic (axidraw is natively top-left and pins it there). */
@@ -286,7 +292,7 @@ export interface PrusaProfile extends MachineProfileBase {
  *  segments (crate `plan.rs`). Operator pauses (fiducial, pen swaps) are app-side prompts. */
 export interface AxidrawProfile extends MachineProfileBase {
   kind: 'axidraw'
-  device?: WebSerialBinding
+  device?: DirectDeviceBinding
   /** Motion-planning limits: speeds mm/s, acceleration mm/s², `cornering` = junction deviation in
    *  mm (how far the path may cut a corner at speed — lower is truer and slower). */
   motion: { drawSpeed: number; travelSpeed: number; acceleration: number; cornering: number }
@@ -309,7 +315,7 @@ export type GrblServoPen = { mode: 'servo'; upS: number; downS: number; raiseMs:
  *  planning on our side — GRBL plans its own; we only stream/emit `G0`/`G1` lines. */
 export interface GrblProfile extends MachineProfileBase {
   kind: 'grbl'
-  device?: WebSerialBinding
+  device?: DirectDeviceBinding
   /** Real UART, must match the board (unlike the EBB's ignored USB-CDC baud). */
   baudRate: number
   /** Feed rates, mm/min (G-code convention; travel moves are `G0` rapids, so `travel` only paces
@@ -336,7 +342,7 @@ export interface GrblProfile extends MachineProfileBase {
  *  thing that keeps its buffer from overflowing, and pen up/down is the only pen control. */
 export interface HpglProfile extends MachineProfileBase {
   kind: 'hpgl'
-  device?: WebSerialBinding
+  device?: DirectDeviceBinding
   baudRate: number
   /** `software` = XON/XOFF bytes from the device; `hardware` = RTS/CTS lines. Must match the
    *  device's setting, or its buffer overflows mid-job. */

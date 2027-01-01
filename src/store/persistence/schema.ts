@@ -145,6 +145,14 @@ function sanitizePrusaProfile(p: Record<string, any>): MachineProfile {
   }
 }
 
+function sanitizeDirectDevice(d: unknown): { device?: { transport: 'webserial' | 'webbluetooth' } } {
+  if (!isObj(d)) return {}
+  if (d.transport === 'webserial' || d.transport === 'webbluetooth') {
+    return { device: { transport: d.transport } }
+  }
+  return {}
+}
+
 function sanitizeAxidrawProfile(p: Record<string, any>): MachineProfile {
   const base = AXIDRAW_V3
   const pens = Array.isArray(p.pens) && p.pens.length ? p.pens.map(sanitizePen) : structuredClone(base.pens)
@@ -153,8 +161,8 @@ function sanitizeAxidrawProfile(p: Record<string, any>): MachineProfile {
     id: str(p.id, base.id),
     name: str(p.name, base.name),
     kind: 'axidraw',
-    // Web Serial binding carries no payload — keep it iff well-formed.
-    ...(isObj(p.device) && p.device.transport === 'webserial' ? { device: { transport: 'webserial' as const } } : {}),
+    // Direct bindings (Web Serial / Web Bluetooth) carry no payload — keep iff well-formed.
+    ...sanitizeDirectDevice(p.device),
     bed: { width: num(p.bed?.width, base.bed.width), height: num(p.bed?.height, base.bed.height) },
     origin: 'top-left', // an AxiDraw's home corner — not editable for this kind
     motion: {
@@ -201,7 +209,7 @@ function sanitizeGrblProfile(p: Record<string, any>): MachineProfile {
     id: str(p.id, base.id),
     name: str(p.name, base.name),
     kind: 'grbl',
-    ...(isObj(p.device) && p.device.transport === 'webserial' ? { device: { transport: 'webserial' as const } } : {}),
+    ...sanitizeDirectDevice(p.device),
     bed: { width: num(p.bed?.width, base.bed.width), height: num(p.bed?.height, base.bed.height) },
     origin: p.origin === 'top-left' || p.origin === 'bottom-left' ? p.origin : base.origin,
     baudRate: num(p.baudRate, base.baudRate),
@@ -225,7 +233,7 @@ function sanitizeHpglProfile(p: Record<string, any>): MachineProfile {
     id: str(p.id, base.id),
     name: str(p.name, base.name),
     kind: 'hpgl',
-    ...(isObj(p.device) && p.device.transport === 'webserial' ? { device: { transport: 'webserial' as const } } : {}),
+    ...sanitizeDirectDevice(p.device),
     bed: { width: num(p.bed?.width, base.bed.width), height: num(p.bed?.height, base.bed.height) },
     origin: p.origin === 'top-left' || p.origin === 'bottom-left' ? p.origin : base.origin,
     baudRate: num(p.baudRate, base.baudRate),

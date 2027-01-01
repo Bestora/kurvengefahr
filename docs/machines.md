@@ -86,9 +86,11 @@ lines and follows along.
   the playhead and progress - what you see is where the pen actually is, not an estimate.
 - **Pausing lands between strokes** (pen up, queue drained), so resume is exact. Stopping a plot
   feed-holds, resets the controller, lifts the pen, and returns to the origin.
-- **Connection.** Streaming uses Web Serial at the profile's baud rate (default 115200). GRBL
-  boards have no fixed USB identity, so the port picker shows every serial device - the app
-  verifies it's talking to GRBL by its welcome banner.
+- **Connection.** Streaming uses Web Serial at the profile's baud rate (default 115200), or Web
+  Bluetooth for Bluetooth Low Energy (BLE) serial bridges (Nordic UART / NUS, HM-10, ESP BLE SPP,
+  Microchip Transparent UART, u-blox SPS, and FFF0). GRBL boards have no fixed USB identity, so the
+  port picker shows every serial device - the app verifies it's talking to GRBL by its welcome
+  banner.
 
 ## HP-GL cutters (`hpgl` kind)
 

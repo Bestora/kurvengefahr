@@ -1,7 +1,8 @@
-// Byte transport under the serial protocols (EBB, GRBL): a line-oriented duplex channel.
-// `WebSerialTransport` wraps a granted Web Serial port; each machine family's mock fakes its
-// device for tests and hardware-free development. The protocol layers (`Ebb`, `Grbl`) are
-// transport-agnostic — anything line-based fits this interface.
+// Byte transport under the serial protocols (EBB, GRBL, HP-GL): a line-oriented duplex channel.
+// `WebSerialTransport` wraps a granted Web Serial port and `WebBluetoothTransport` (in
+// `bluetooth.ts`) wraps a BLE GATT UART device; each machine family's mock fakes its device for
+// tests and hardware-free development. The protocol layers (`Ebb`, `Grbl`) are transport-agnostic
+// — anything line-based fits this interface.
 
 export interface LineTransport {
   /** Write raw bytes (a terminated command line, or a bare real-time byte). Writes are ordered. */
@@ -14,8 +15,38 @@ export interface LineTransport {
   close(): Promise<void>
 }
 
+/** A line transport that also surfaces XON/XOFF software flow-control bytes (used by HP-GL). */
+export interface FlowLineTransport extends LineTransport {
+  /** Register the XON (true) / XOFF (false) consumer — software flow control from the device. */
+  onFlow(cb: (xon: boolean) => void): void
+}
+
 const XON = 0x11
 const XOFF = 0x13
+
+/** Incremental byte-stream framer shared by Web Serial and Web Bluetooth transports: strips
+ *  XON/XOFF control bytes into `onFlow` and splits UTF-8 chunks on any run of CR/LF into lines. */
+export class LineFramer {
+  private decoder = new TextDecoder()
+  private buffer = ''
+
+  push(value: Uint8Array, onLine: (line: string) => void, onFlow: (xon: boolean) => void): void {
+    // XON/XOFF are single control bytes, never part of a line.
+    let bytes = value
+    if (bytes.some((b) => b === XON || b === XOFF)) {
+      for (const b of bytes) if (b === XON || b === XOFF) onFlow(b === XON)
+      bytes = bytes.filter((b) => b !== XON && b !== XOFF)
+    }
+    this.buffer += this.decoder.decode(bytes, { stream: true })
+    // Tolerant framing: the EBB's legacy replies mix <CR><NL> and <NL><CR> orders per
+    // command, so split on any run of terminators and drop empties.
+    const parts = this.buffer.split(/[\r\n]+/)
+    this.buffer = parts.pop() ?? ''
+    for (const line of parts) {
+      if (line) onLine(line)
+    }
+  }
+}
 
 export function webSerialSupported(): boolean {
   return typeof navigator !== 'undefined' && 'serial' in navigator
@@ -23,7 +54,7 @@ export function webSerialSupported(): boolean {
 
 /** A line-splitting transport over an **already granted** `SerialPort` (callers do the
  *  `requestPort`/`getPorts` dance — that needs a user gesture and belongs to the store). */
-export class WebSerialTransport implements LineTransport {
+export class WebSerialTransport implements FlowLineTransport {
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null
   private encoder = new TextEncoder()
@@ -48,8 +79,7 @@ export class WebSerialTransport implements LineTransport {
   }
 
   private async readLoop(): Promise<void> {
-    const decoder = new TextDecoder()
-    let buffer = ''
+    const framer = new LineFramer()
     try {
       while (this.port.readable && !this.closing) {
         const reader = this.port.readable.getReader()
@@ -58,20 +88,7 @@ export class WebSerialTransport implements LineTransport {
           for (;;) {
             const { value, done } = await reader.read()
             if (done) break
-            // XON/XOFF are single control bytes, never part of a line.
-            let bytes = value
-            if (bytes.some((b) => b === XON || b === XOFF)) {
-              for (const b of bytes) if (b === XON || b === XOFF) this.flowCb(b === XON)
-              bytes = bytes.filter((b) => b !== XON && b !== XOFF)
-            }
-            buffer += decoder.decode(bytes, { stream: true })
-            // Tolerant framing: the EBB's legacy replies mix <CR><NL> and <NL><CR> orders per
-            // command, so split on any run of terminators and drop empties.
-            const parts = buffer.split(/[\r\n]+/)
-            buffer = parts.pop() ?? ''
-            for (const line of parts) {
-              if (line) this.lineCb(line)
-            }
+            framer.push(value, this.lineCb, this.flowCb)
           }
         } finally {
           reader.releaseLock()

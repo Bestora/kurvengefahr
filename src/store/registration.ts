@@ -11,7 +11,7 @@ import { affineStrain, findMarks, frameDiff, type Affine, type Pt } from '../cor
 import { captureFrame } from '../output/camera/capture'
 import { calibrateCamera, FEED_LIMIT_MM, findSquare, plausibleCam, registerSheet, RegistrationError, settle, type RigIO, type Seen } from '../output/camera/register'
 import { HeadHold } from '../output/hpgl/headHold'
-import type { WebSerialTransport } from '../output/serial/transport'
+import type { FlowLineTransport } from '../output/serial/transport'
 import { useCameraRig, type CameraRig } from './cameraRig'
 import { useDoc } from './document'
 import { usePlotSession } from './plotSession'
@@ -62,7 +62,7 @@ export function cutMap(
 
 const ORIGIN: Pt = { x: 0, y: 0 }
 let hold: HeadHold | null = null
-let holdLink: WebSerialTransport | null = null
+let holdLink: FlowLineTransport | null = null
 let holdLimit: number | null = null
 /** The running action's; replaced per action. */
 let abort = new AbortController()
@@ -86,7 +86,7 @@ export function headHold(): HeadHold {
 }
 
 /** A hold never outlives its port. */
-function linkGone(link: WebSerialTransport) {
+function linkGone(link: FlowLineTransport) {
   if (link !== holdLink) return
   hold?.stop()
   hold = null
